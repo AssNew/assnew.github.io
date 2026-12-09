@@ -14,15 +14,72 @@ function num(v) {
   return isFinite(n) ? n : null;
 }
 
+function pickLoanMoney(c) {
+  const conds = Array.isArray(c.Conditions) ? c.Conditions : [];
+  const payout = conds.find((x) => x && x.Type === "LOAN_PAYOUT");
+  if (payout && num(payout.Amount) != null) {
+    return { amount: num(payout.Amount), currency: payout.Currency || null };
+  }
+  const inst = conds.find((x) => x && x.Type === "LOAN_INSTALLMENT");
+  if (inst) {
+    const a = num(inst.TotalAmount) != null ? num(inst.TotalAmount) : num(inst.RepaymentAmount);
+    if (a != null) {
+      return { amount: a, currency: inst.TotalCurrency || inst.RepaymentCurrency || null };
+    }
+  }
+  return {
+    amount: num(c.Price != null ? c.Price : c.Amount != null ? c.Amount : c.LoanAmount),
+    currency: c.Currency || null
+  };
+}
+
 function normalizeLoan(c) {
-  const id = c.ContractId || c.ContractID || c.Id || c.ID || c.Contract || null;
+  const id = c.ContractId || c.ContractID || c.Id || c.ID || null;
+  const money = pickLoanMoney(c);
+  const conds = Array.isArray(c.Conditions) ? c.Conditions : [];
+  const insts = conds.filter((x) => x && x.Type === "LOAN_INSTALLMENT");
+  const installmentsTotal = insts.length;
+  let installmentsPaid = 0;
+  let repaidPrincipal = 0;
+  let repaidInterest = 0;
+  const repaymentsDone = [];
+  for (const x of insts) {
+    if (String(x.Status || "").toUpperCase() === "FULFILLED") {
+      installmentsPaid += 1;
+      const pr = Number(x.RepaymentAmount) || 0;
+      const it = Number(x.InterestAmount) || 0;
+      const tot = Number(x.TotalAmount);
+      repaidPrincipal += pr;
+      repaidInterest += it;
+      repaymentsDone.push({
+        condition_id: x.ConditionId || "idx" + (x.ConditionIndex != null ? x.ConditionIndex : repaymentsDone.length),
+        principal: pr,
+        interest: it,
+        total: isFinite(tot) && tot > 0 ? tot : pr + it
+      });
+    }
+  }
+  const payoutCond = conds.find((x) => x && x.Type === "LOAN_PAYOUT");
+  const payoutTime = c.DateEpochMs != null ? c.DateEpochMs : c.Timestamp || null;
+  const due = c.DueDateEpochMs != null ? c.DueDateEpochMs
+    : c.DateEpochMs != null ? c.DateEpochMs
+    : c.ExtensionDeadlineEpochMs != null ? c.ExtensionDeadlineEpochMs
+    : c.DateDue || c.DueDate || null;
   return {
     contract_id: id != null ? String(id) : null,
+    local_id: c.ContractLocalId || null,
     partner: c.PartnerName || c.Partner || c.PartnerCompanyCode || c.PartnerId || null,
-    amount: num(c.Price != null ? c.Price : c.Amount != null ? c.Amount : c.LoanAmount != null ? c.LoanAmount : c.RepaymentAmount),
-    currency: c.Currency || null,
+    amount: money.amount,
+    currency: money.currency,
     fio_status: c.Status || c.ContractStatus || null,
-    date_due: toIso(c.DateDue || c.DueDate || c.ExpirationTime),
+    payout_status: payoutCond ? payoutCond.Status || null : null,
+    installments_total: installmentsTotal,
+    installments_paid: installmentsPaid,
+    repaid_principal: repaidPrincipal,
+    repaid_interest: repaidInterest,
+    repayments_done: repaymentsDone,
+    payout_time: toIso(payoutTime),
+    date_due: toIso(due),
     raw: c
   };
 }

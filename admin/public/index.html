@@ -12,8 +12,9 @@ button{padding:8px 14px;border:none;border-radius:9px;background:linear-gradient
 button:hover{filter:brightness(1.08)}button:disabled{opacity:.5;cursor:not-allowed}
 button.ghost{background:transparent;border:1px solid var(--line);color:var(--text);font-weight:500}
 button.danger{background:linear-gradient(135deg,#ef5b5b,#a83232);color:#fff}
-input,select{padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:#0e1728;color:var(--text);font-size:.86rem;outline:none}
-input:focus,select:focus{border-color:var(--accent)}
+input,select,textarea{padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:#0e1728;color:var(--text);font-size:.86rem;outline:none;font-family:inherit}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+textarea{resize:vertical}
 .hidden{display:none!important}
 /* login */
 #login{min-height:100vh;display:grid;place-items:center;padding:20px}
@@ -114,6 +115,55 @@ pre.logs{background:#0a111d;border:1px solid var(--line);border-radius:10px;padd
       </div>
     </section>
 
+    <!-- 公告管理 -->
+    <section class="panel">
+      <h2>公告管理</h2>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <input id="annId" type="hidden">
+        <label style="display:flex;flex-direction:column;gap:5px;font-size:.76rem;color:var(--muted)">标题
+          <input id="annTitle" placeholder="公告标题" maxlength="200">
+        </label>
+        <label style="display:flex;flex-direction:column;gap:5px;font-size:.76rem;color:var(--muted)">正文
+          <textarea id="annBody" rows="3" placeholder="公告内容，支持换行" maxlength="5000"></textarea>
+        </label>
+        <div class="actions">
+          <label style="display:flex;gap:6px;align-items:center;color:var(--text);font-size:.8rem"><input type="checkbox" id="annPinned" style="width:auto"> 置顶</label>
+          <label style="display:flex;gap:6px;align-items:center;color:var(--text);font-size:.8rem"><input type="checkbox" id="annPublished" checked style="width:auto"> 已发布</label>
+          <button id="annSave">发布</button>
+          <button id="annReset" class="ghost">清空</button>
+        </div>
+      </div>
+      <div class="tablewrap" style="margin-top:12px">
+        <table>
+          <thead><tr><th>#</th><th>标题</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
+          <tbody id="annAdminBody"><tr><td colspan="5" class="empty">暂无公告</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 资金操作 + 流水 -->
+    <section class="panel">
+      <h2>资金操作（注资 / 提取）</h2>
+      <div class="bankform">
+        <label>类型
+          <select id="flowKind"><option value="inject">注资（+）</option><option value="withdraw">提取（−）</option></select>
+        </label>
+        <label>金额
+          <input id="flowAmount" type="number" min="0" step="0.01" placeholder="0.00">
+        </label>
+        <label>对象 / 备注
+          <input id="flowNote" placeholder="可选：注资方 / 用途">
+        </label>
+        <button id="flowAdd">记录</button>
+      </div>
+      <div class="tablewrap" style="margin-top:12px">
+        <table>
+          <thead><tr><th>时间</th><th>类型</th><th class="num">金额</th><th>对象</th><th>合同号</th><th>备注</th><th>操作</th></tr></thead>
+          <tbody id="flowAdminBody"><tr><td colspan="7" class="empty">暂无流水</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- 待处理申请 -->
     <section class="panel">
       <h2>待处理申请 <span class="pill" id="pendingCount">0</span></h2>
@@ -164,6 +214,7 @@ pre.logs{background:#0a111d;border:1px solid var(--line);border-radius:10px;padd
   const $ = id => document.getElementById(id);
   let token = sessionStorage.getItem("fio_admin_token") || "";
   let timer = null;
+  let annData = [];
 
   function toast(msg, bad){
     const t = $("toast");
@@ -276,15 +327,18 @@ pre.logs{background:#0a111d;border:1px solid var(--line);border-radius:10px;padd
     // 未关联 FIO 合同
     const unlinked = contracts.filter(c=>c.request_id==null);
     $("unlinkedCount").textContent = unlinked.length;
-    $("fioBody").innerHTML = unlinked.length ? unlinked.map(c=>`
+    $("fioBody").innerHTML = unlinked.length ? unlinked.map(c=>{
+      const shortId = c.local_id || c.contract_id;
+      return `
       <tr>
-        <td class="mono">${esc(c.contract_id)}</td>
+        <td><div class="mono" style="color:var(--accent)">${esc(shortId)}</div><div class="muted" style="font-size:.68rem">${esc(c.contract_id)}</div></td>
         <td>${esc(c.partner||"—")}</td>
         <td class="num">${c.amount==null?"—":fmt(c.amount)} ${esc(c.currency||"")}</td>
         <td>${c.fio_status?'<span class="badge approved">'+esc(c.fio_status)+'</span>':"—"}</td>
         <td>${fmtTime(c.date_due)}</td>
-        <td><button class="mini ghost" onclick="window.__copy('${esc(c.contract_id)}')">复制</button></td>
-      </tr>`).join("") : '<tr><td colspan="6" class="empty">暂无未关联合同</td></tr>';
+        <td><button class="mini ghost" onclick="window.__copy('${esc(shortId)}')">复制</button></td>
+      </tr>`;
+    }).join("") : '<tr><td colspan="6" class="empty">暂无未关联合同</td></tr>';
 
     // 全部
     $("allBody").innerHTML = reqs.length ? reqs.map(r=>{
@@ -300,6 +354,40 @@ pre.logs{background:#0a111d;border:1px solid var(--line);border-radius:10px;padd
         <td>${c&&c.fio_status?'<span class="badge approved">'+esc(c.fio_status)+'</span>':"—"}</td>
       </tr>`;
     }).join("") : '<tr><td colspan="8" class="empty">暂无</td></tr>';
+
+    // 公告
+    annData = s.announcements || [];
+    $("annAdminBody").innerHTML = annData.length ? annData.map(a=>`
+      <tr>
+        <td>${a.id}</td>
+        <td>${esc(a.title)}${a.pinned?' <span class="badge approved">置顶</span>':''}</td>
+        <td>${a.published?'<span class="badge approved">已发布</span>':'<span class="badge pending">草稿</span>'}</td>
+        <td>${fmtTime(a.created_at)}</td>
+        <td><div class="linkrow">
+          <button class="mini ghost" onclick="window.__annEdit(${a.id})">编辑</button>
+          <button class="mini danger" onclick="window.__annDel(${a.id})">删除</button>
+        </div></td>
+      </tr>`).join("") : '<tr><td colspan="5" class="empty">暂无公告</td></tr>';
+
+    // 资金流水
+    const flows = s.flows || [];
+    const KIND = {disburse:'放贷',repay:'偿还',inject:'注资',withdraw:'提取'};
+    $("flowAdminBody").innerHTML = flows.length ? flows.map(f=>{
+      const isIn = f.direction === 'in';
+      const del = (f.kind==='inject'||f.kind==='withdraw')
+        ? `<button class="mini danger" onclick="window.__flowDel(${f.id})">删除</button>`
+        : '<span class="muted">—</span>';
+      return `
+      <tr>
+        <td>${fmtTime(f.occurred_at)}</td>
+        <td>${KIND[f.kind]||esc(f.kind)}</td>
+        <td class="num" style="color:${isIn?'var(--accent)':'var(--danger)'}">${isIn?'+':'−'}${fmt(f.amount)}</td>
+        <td>${esc(f.counterparty||'—')}</td>
+        <td class="mono">${esc(f.contract_no||'—')}</td>
+        <td>${esc(f.note||'')}</td>
+        <td>${del}</td>
+      </tr>`;
+    }).join("") : '<tr><td colspan="7" class="empty">暂无流水</td></tr>';
 
     // 日志
     $("logs").textContent = (s.logs||[]).join("\n");
@@ -320,6 +408,56 @@ pre.logs{background:#0a111d;border:1px solid var(--line);border-radius:10px;padd
     if(!cid){ toast("请填写合同号",true); return; }
     try{ await api("/api/link","POST",{id, contract_id:cid}); toast("已关联 #"+id+" ↔ "+cid); loadState(); }
     catch(e){ toast(e.message,true); }
+  };
+
+  window.__annEdit = function(id){
+    const a = annData.find(x=>x.id===id); if(!a) return;
+    $("annId").value = a.id;
+    $("annTitle").value = a.title || "";
+    $("annBody").value = a.body || "";
+    $("annPinned").checked = !!a.pinned;
+    $("annPublished").checked = a.published !== false;
+    $("annSave").textContent = "保存修改";
+    window.scrollTo({top:0, behavior:"smooth"});
+  };
+  window.__annDel = async function(id){
+    if(!confirm("确认删除公告 #"+id+" ?")) return;
+    try{ await api("/api/announcements","DELETE",{id}); toast("已删除 #"+id); loadState(); }
+    catch(e){ toast(e.message,true); }
+  };
+  function annReset(){
+    $("annId").value=""; $("annTitle").value=""; $("annBody").value="";
+    $("annPinned").checked=false; $("annPublished").checked=true;
+    $("annSave").textContent="发布";
+  }
+  $("annReset").onclick = annReset;
+  $("annSave").onclick = async function(){
+    const title=$("annTitle").value.trim(), body=$("annBody").value.trim();
+    if(!title||!body){ toast("标题和正文不能为空",true); return; }
+    const payload={ title:title, body:body, pinned:$("annPinned").checked, published:$("annPublished").checked };
+    try{
+      if($("annId").value){ await api("/api/announcements","PATCH",Object.assign({id:Number($("annId").value)},payload)); toast("已保存"); }
+      else { await api("/api/announcements","POST",payload); toast("已发布"); }
+      annReset(); loadState();
+    }catch(e){ toast(e.message,true); }
+  };
+
+  window.__flowDel = async function(id){
+    if(!confirm("删除流水 #"+id+" ?")) return;
+    try{ await api("/api/flows","DELETE",{id}); toast("已删除流水"); loadState(); }
+    catch(e){ toast(e.message,true); }
+  };
+  $("flowAdd").onclick = async function(){
+    const kind=$("flowKind").value;
+    const amount=Number($("flowAmount").value);
+    const note=$("flowNote").value.trim();
+    if(!(amount>0)){ toast("金额无效",true); return; }
+    try{
+      await api("/api/flows","POST",{kind, amount, note});
+      toast(kind==="inject"?"已注资":"已提取");
+      $("flowAmount").value=""; $("flowNote").value="";
+      loadState();
+    }catch(e){ toast(e.message,true); }
   };
 
   $("loginBtn").onclick = doLogin;

@@ -73,7 +73,13 @@ async function syncNow() {
       if (!n.contract_id) continue;
       rows.push({
         contract_id: n.contract_id,
+        local_id: n.local_id,
         fio_status: n.fio_status,
+        payout_status: n.payout_status,
+        installments_total: n.installments_total,
+        installments_paid: n.installments_paid,
+        repaid_principal: n.repaid_principal,
+        repaid_interest: n.repaid_interest,
         partner: n.partner,
         amount: n.amount,
         currency: n.currency,
@@ -89,12 +95,72 @@ async function syncNow() {
         await sb.upsert("contract_status", rows, "contract_id");
         okCount = rows.length;
       } catch (e) {
-        log("批量 upsert 失败，改为逐条：" + e.message);
-        for (const r of rows) {
-          try { await sb.upsert("contract_status", [r], "contract_id"); okCount++; }
-          catch (e2) { log("跳过合同 " + r.contract_id + "：" + e2.message); }
+        if (/PGRST204|column/i.test(e.message || "")) {
+          // 老库还没加 local_id / installments_* 列：去掉这些字段重试
+          const strip = (r) => {
+            const o = Object.assign({}, r);
+            delete o.local_id;
+            delete o.payout_status;
+            delete o.installments_total;
+            delete o.installments_paid;
+            delete o.repaid_principal;
+            delete o.repaid_interest;
+            return o;
+          };
+          const stripped = rows.map(strip);
+          try {
+            await sb.upsert("contract_status", stripped, "contract_id");
+            okCount = stripped.length;
+            log("提示：contract_status 缺少新列(local_id/installments_*)，已跳过（请运行 supabase/migrate.sql）");
+          } catch (e2) {
+            log("去新列重试仍失败：" + e2.message);
+          }
+        } else {
+          log("批量 upsert 失败，改为逐条：" + e.message);
+          for (const r of rows) {
+            try { await sb.upsert("contract_status", [r], "contract_id"); okCount++; }
+            catch (e2) { log("跳过合同 " + r.contract_id + "：" + e2.message); }
+          }
         }
       }
+    }
+
+    // 生成资金流水（放贷 / 还款），按 dedupe_key 幂等
+    try {
+      const flows = [];
+      for (const c of arr) {
+        const n = normalizeLoan(c);
+        if (!n.contract_id) continue;
+        if (String(n.payout_status || "").toUpperCase() === "FULFILLED") {
+          flows.push({
+            dedupe_key: "dis:" + n.contract_id,
+            kind: "disburse",
+            direction: "out",
+            amount: n.amount || 0,
+            principal_part: n.amount || 0,
+            counterparty: n.partner,
+            contract_no: n.local_id,
+            contract_id: n.contract_id,
+            occurred_at: n.payout_time || nowIso
+          });
+        }
+        for (const rd of n.repayments_done || []) {
+          flows.push({
+            dedupe_key: "rep:" + n.contract_id + ":" + rd.condition_id,
+            kind: "repay",
+            direction: "in",
+            amount: rd.total || 0,
+            principal_part: rd.principal || 0,
+            counterparty: n.partner,
+            contract_no: n.local_id,
+            contract_id: n.contract_id,
+            note: rd.interest ? "含利息 " + rd.interest : null
+          });
+        }
+      }
+      if (flows.length) await sb.upsert("fund_flows", flows, "dedupe_key");
+    } catch (e) {
+      log("资金流水生成跳过：" + e.message);
     }
 
     let liquid = null;
@@ -148,10 +214,12 @@ function authed(req) {
 
 // ---------- 业务操作 ----------
 async function getState() {
-  const [bank, requests, contracts] = await Promise.all([
+  const [bank, requests, contracts, announcements, flows] = await Promise.all([
     sb.get("/bank_state?select=*&id=eq.1"),
     sb.get("/loan_requests?select=*&order=created_at.desc&limit=500"),
-    sb.get("/contract_status?select=*&order=last_synced_at.desc&limit=1000")
+    sb.get("/contract_status?select=*&order=last_synced_at.desc&limit=1000"),
+    sb.get("/announcements?select=*&order=pinned.desc,created_at.desc&limit=200").catch(() => []),
+    sb.get("/fund_flows?select=*&order=occurred_at.desc,id.desc&limit=300").catch(() => [])
   ]);
   const reqMap = {};
   for (const r of requests || []) reqMap[r.id] = r;
@@ -159,6 +227,8 @@ async function getState() {
     bank: (bank && bank[0]) || null,
     requests: requests || [],
     contracts: contracts || [],
+    announcements: announcements || [],
+    flows: flows || [],
     config: {
       currency: cfg.currency,
       pollMinutes: cfg.pollMin,
@@ -228,8 +298,16 @@ async function handleApi(req, res, url) {
   if (p === "/api/link" && method === "POST") {
     const b = await readBody(req);
     const id = Number(b.id);
-    const contractId = String(b.contract_id || "").trim();
+    let contractId = String(b.contract_id || "").trim();
     if (!id || !contractId) return json(res, 400, { ok: false, error: "缺少 id 或合同号" });
+
+    // 允许用短合同号(ContractLocalId)或完整合同号关联，统一解析成完整合同号
+    const enc = encodeURIComponent(contractId);
+    const found = await sb.get(
+      "/contract_status?select=contract_id,local_id&or=(contract_id.eq." + enc + ",local_id.eq." + enc + ")"
+    );
+    if (found && found.length) contractId = found[0].contract_id;
+
     // 一个合同号只能关联一个申请
     const dup = await sb.get("/loan_requests?select=id&contract_id=eq." + encodeURIComponent(contractId) + "&id=neq." + id);
     if (dup && dup.length) return json(res, 409, { ok: false, error: "该合同号已关联到申请 #" + dup[0].id });
@@ -242,6 +320,74 @@ async function handleApi(req, res, url) {
     });
     await sb.upsert("contract_status", [{ contract_id: contractId, request_id: id }], "contract_id");
     log("关联合同 " + contractId + " -> 申请 #" + id);
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === "/api/announcements" && method === "POST") {
+    const b = await readBody(req);
+    const title = String(b.title || "").trim();
+    const bodyText = String(b.body || "").trim();
+    if (!title || !bodyText) return json(res, 400, { ok: false, error: "标题和正文不能为空" });
+    await sb.insert("announcements", [{
+      title: title.slice(0, 200),
+      body: bodyText.slice(0, 5000),
+      pinned: !!b.pinned,
+      published: b.published !== false
+    }]);
+    log("发布公告：" + title);
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === "/api/announcements" && method === "PATCH") {
+    const b = await readBody(req);
+    if (!b.id) return json(res, 400, { ok: false, error: "缺少 id" });
+    const patch = {};
+    if (b.title !== undefined) patch.title = String(b.title).trim().slice(0, 200);
+    if (b.body !== undefined) patch.body = String(b.body).trim().slice(0, 5000);
+    if (b.pinned !== undefined) patch.pinned = !!b.pinned;
+    if (b.published !== undefined) patch.published = !!b.published;
+    if (!Object.keys(patch).length) return json(res, 400, { ok: false, error: "无更新字段" });
+    await sb.patch("announcements", "id=eq." + Number(b.id), patch);
+    log("更新公告 #" + b.id);
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === "/api/announcements" && method === "DELETE") {
+    const b = await readBody(req);
+    if (!b.id) return json(res, 400, { ok: false, error: "缺少 id" });
+    await sb.del("announcements", "id=eq." + Number(b.id));
+    log("删除公告 #" + b.id);
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === "/api/flows" && method === "POST") {
+    const b = await readBody(req);
+    const kind = String(b.kind || "").toLowerCase();
+    if (kind !== "inject" && kind !== "withdraw") {
+      return json(res, 400, { ok: false, error: "类型仅支持 inject(注资)/withdraw(提取)" });
+    }
+    const amount = Number(b.amount);
+    if (!isFinite(amount) || amount <= 0) return json(res, 400, { ok: false, error: "金额无效" });
+    await sb.insert("fund_flows", [{
+      kind,
+      direction: kind === "inject" ? "in" : "out",
+      amount,
+      counterparty: b.counterparty ? String(b.counterparty).slice(0, 120) : null,
+      note: b.note ? String(b.note).slice(0, 300) : null
+    }]);
+    log("资金流水：" + (kind === "inject" ? "注资" : "提取") + " " + amount);
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === "/api/flows" && method === "DELETE") {
+    const b = await readBody(req);
+    if (!b.id) return json(res, 400, { ok: false, error: "缺少 id" });
+    const rows = await sb.get("/fund_flows?select=kind&id=eq." + Number(b.id));
+    if (rows && rows.length && (rows[0].kind === "disburse" || rows[0].kind === "repay")) {
+      return json(res, 400, { ok: false, error: "系统自动生成的放贷/还款流水不可删除" });
+    }
+    await sb.del("fund_flows", "id=eq." + Number(b.id));
+    log("删除资金流水 #" + b.id);
     return json(res, 200, { ok: true });
   }
 

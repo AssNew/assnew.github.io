@@ -29,6 +29,8 @@ function createSupabase({ url, key }) {
       req("/" + table, { method: "POST", body: rows, prefer: prefer || "return=representation" }),
     patch: (table, where, patch) =>
       req("/" + table + "?" + where, { method: "PATCH", body: patch, prefer: "return=representation" }),
+    del: (table, where) =>
+      req("/" + table + "?" + where, { method: "DELETE", prefer: "return=representation" }),
     upsert: (table, rows, onConflict) =>
       req("/" + table + "?on_conflict=" + encodeURIComponent(onConflict), {
         method: "POST",

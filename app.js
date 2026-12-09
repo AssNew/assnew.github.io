@@ -6,6 +6,8 @@
   const KEY = cfg.SUPABASE_PUBLISHABLE_KEY || "";
   const POLL = cfg.POLL_INTERVAL_MS || 15000;
 
+  let currentBankCurrency = "ICA";
+
   const H = {
     apikey: KEY,
     Authorization: "Bearer " + KEY
@@ -49,12 +51,12 @@
     const rows = await getJSON("/public_bank?select=*");
     const b = Array.isArray(rows) ? rows[0] : rows;
     if (!b) return;
+    currentBankCurrency = b.currency || currentBankCurrency;
     $("totalCapital").textContent = fmtNum(b.total_capital);
-    $("disbursed").textContent = fmtNum(b.disbursed);
+    $("outstanding").textContent = fmtNum(b.outstanding);
     $("available").textContent = fmtNum(b.available);
+    $("interestEarned").textContent = fmtNum(b.interest_earned);
     $("bankCurrency").textContent = b.currency || "";
-    $("fioLiquid").textContent = b.fio_liquid === null || b.fio_liquid === undefined ? "未同步" : fmtNum(b.fio_liquid);
-    $("fioSyncAt").textContent = b.last_fio_sync ? "FIO 同步：" + fmtTime(b.last_fio_sync) : "（以 FIO 链上为准）";
     if (b.updated_at) $("lastUpdate").textContent = "更新于 " + fmtTime(b.updated_at);
   }
 
@@ -64,30 +66,102 @@
     return '<span class="badge ' + cls + '">' + (STATUS_LABEL[s] || status || "—") + "</span>";
   }
 
+  let loanRows = [];
+
+  function contractStatus(r) {
+    if (r.status === "rejected") return { label: "已拒绝", cls: "rejected" };
+    if (!r.contract_no) {
+      if (r.status === "pending") return { label: "待审核", cls: "pending" };
+      return { label: "已批准（待关联合同）", cls: "pending" };
+    }
+    const total = Number(r.installments_total) || 0;
+    const paid = Number(r.installments_paid) || 0;
+    const top = (r.fio_status || "").toUpperCase();
+    const payout = (r.payout_status || "").toUpperCase();
+    const done = (total > 0 && paid >= total) || top === "FULFILLED";
+    const bad = top === "DEAD" || top === "CANCELLED" || top === "BREACHED" || top === "DEFAULTED";
+    const payoutPending = payout === "PENDING" || payout === "ACTIVE" || payout === "OPEN";
+
+    // 银行尚未放款（LOAN_PAYOUT 未完成）
+    if (payoutPending || (!done && top === "PENDING")) {
+      if (bad) return { label: "已取消", cls: "rejected" };
+      return { label: "未付款", cls: "pending" };
+    }
+    // 已放款：全部还清
+    if (done) return { label: "已结束", cls: "approved" };
+    // 已放款但未还清：违约判定（终态不良 或 已过到期日）
+    const overdue = r.date_due ? new Date(r.date_due).getTime() < Date.now() : false;
+    if (bad || overdue) return { label: "已违约", cls: "rejected" };
+    if (total > 0) return { label: paid + "/" + total + "期", cls: "fio" };
+    return { label: r.fio_status || "进行中", cls: "fio" };
+  }
+
+  function termText(r) {
+    if (r.term_days == null || r.term_days === "") return "—";
+    const d = Number(r.term_days);
+    if (!isFinite(d)) return "—";
+    if (d % 7 === 0) return d / 7 + " 期（" + d + " 天）";
+    return d + " 天";
+  }
+
   async function loadLoans() {
-    const rows = await getJSON("/public_loans?select=*&order=created_at.desc&limit=200");
+    let rows;
+    try {
+      rows = await getJSON("/public_loans?select=*&order=created_at.desc&limit=200");
+    } catch (e) {
+      rows = [];
+    }
+    loanRows = Array.isArray(rows) ? rows : [];
     const body = $("loansBody");
-    if (!Array.isArray(rows) || rows.length === 0) {
-      body.innerHTML = '<tr><td colspan="7" class="empty">暂无申请</td></tr>';
+    if (!loanRows.length) {
+      body.innerHTML = '<tr><td colspan="5" class="empty">暂无申请</td></tr>';
       return;
     }
-    body.innerHTML = rows.map(function (r) {
-      const fio = r.fio_status
-        ? '<span class="badge fio">' + escapeHtml(r.fio_status) + "</span>"
+    body.innerHTML = loanRows.map(function (r) {
+      const cs = contractStatus(r);
+      const contract = r.contract_no
+        ? '<span class="mono">' + escapeHtml(r.contract_no) + "</span>"
         : '<span class="muted">—</span>';
-      const contract = r.contract_masked
-        ? '<span class="mono">' + escapeHtml(r.contract_masked) + "</span>"
-        : '<span class="muted">—</span>';
-      return "<tr>" +
+      return '<tr class="row-click" data-id="' + r.id + '" tabindex="0">' +
         "<td>" + fmtTime(r.created_at) + "</td>" +
         "<td>" + escapeHtml(r.applicant || "") + "</td>" +
         '<td class="num">' + fmtNum(r.amount) + " " + escapeHtml(r.currency || "") + "</td>" +
-        "<td>" + escapeHtml(r.purpose || "—") + "</td>" +
-        "<td>" + badge(r.status) + "</td>" +
         "<td>" + contract + "</td>" +
-        "<td>" + fio + "</td>" +
+        '<td><span class="badge ' + cs.cls + '">' + escapeHtml(cs.label) + "</span></td>" +
         "</tr>";
     }).join("");
+  }
+
+  function showDetail(r) {
+    const cs = contractStatus(r);
+    const items = [
+      ["提交时间", fmtTime(r.created_at)],
+      ["申请人", r.applicant || "—"],
+      ["金额", fmtNum(r.amount) + " " + (r.currency || "")],
+      ["用途说明", r.purpose || "—"],
+      ["期限", termText(r)],
+      ["合同号（游戏内）", r.contract_no || "—"],
+      ["合同状态", cs.label],
+      ["FIO 合同状态", r.fio_status || "—"],
+      ["放款状态", r.payout_status || "—"],
+      ["已还本金", r.repaid_principal != null ? fmtNum(r.repaid_principal) + " " + (r.currency || "") : "—"],
+      ["已付利息", r.repaid_interest != null ? fmtNum(r.repaid_interest) + " " + (r.currency || "") : "—"],
+      ["到期时间", r.date_due ? fmtTime(r.date_due) : "—"],
+      ["审批时间", r.decided_at ? fmtTime(r.decided_at) : "—"],
+      ["申请状态", STATUS_LABEL[(r.status || "").toLowerCase()] || r.status || "—"]
+    ];
+    $("modalBody").innerHTML =
+      '<h3 class="modal-title">申请详情 #' + r.id + "</h3>" +
+      '<dl class="detail-list">' +
+      items.map(function (x) {
+        return "<dt>" + escapeHtml(x[0]) + "</dt><dd>" + escapeHtml(String(x[1])) + "</dd>";
+      }).join("") +
+      "</dl>";
+    $("modal").classList.remove("hidden");
+  }
+
+  function hideDetail() {
+    $("modal").classList.add("hidden");
   }
 
   function escapeHtml(s) {
@@ -96,9 +170,57 @@
     });
   }
 
+  async function loadAnnouncements() {
+    const box = $("annList");
+    try {
+      const rows = await getJSON("/announcements?select=*&order=pinned.desc,created_at.desc&limit=30");
+      if (!Array.isArray(rows) || rows.length === 0) {
+        box.innerHTML = '<p class="empty">暂无公告</p>';
+        return;
+      }
+      box.innerHTML = rows.map(function (a) {
+        const pin = a.pinned ? '<span class="badge pin">置顶</span>' : "";
+        const bodyHtml = escapeHtml(a.body || "").replace(/\n/g, "<br>");
+        return '<article class="ann-item' + (a.pinned ? " pinned" : "") + '">' +
+          '<div class="ann-head">' + pin +
+          "<h3>" + escapeHtml(a.title || "") + "</h3>" +
+          "<time>" + fmtTime(a.created_at) + "</time></div>" +
+          '<div class="ann-body">' + bodyHtml + "</div>" +
+          "</article>";
+      }).join("");
+    } catch (e) {
+      box.innerHTML = '<p class="empty">公告暂不可用</p>';
+    }
+  }
+
+  async function loadFundFlows() {
+    const body = $("flowsBody");
+    try {
+      const rows = await getJSON("/public_fund_flows?select=*&limit=200");
+      if (!Array.isArray(rows) || rows.length === 0) {
+        body.innerHTML = '<tr><td colspan="6" class="empty">暂无资金流水</td></tr>';
+        return;
+      }
+      const KIND = { disburse: "放贷", repay: "偿还", inject: "注资", withdraw: "提取" };
+      body.innerHTML = rows.map(function (f) {
+        const isIn = f.direction === "in";
+        return "<tr>" +
+          "<td>" + fmtTime(f.occurred_at) + "</td>" +
+          '<td><span class="flow-kind ' + (f.kind || "") + '">' + (KIND[f.kind] || escapeHtml(f.kind)) + "</span></td>" +
+          '<td class="num flow-amt ' + (isIn ? "in" : "out") + '">' + (isIn ? "+" : "−") + fmtNum(f.amount) + "</td>" +
+          "<td>" + escapeHtml(f.counterparty || "—") + "</td>" +
+          '<td class="mono">' + escapeHtml(f.contract_no || "—") + "</td>" +
+          "<td>" + escapeHtml(f.note || "") + "</td>" +
+          "</tr>";
+      }).join("");
+    } catch (e) {
+      body.innerHTML = '<tr><td colspan="6" class="empty">资金流水暂不可用</td></tr>';
+    }
+  }
+
   async function refresh() {
     try {
-      await Promise.all([loadBank(), loadLoans()]);
+      await Promise.all([loadBank(), loadLoans(), loadAnnouncements(), loadFundFlows()]);
       setConn("ok");
     } catch (e) {
       console.error(e);
@@ -116,16 +238,18 @@
     msg.className = "form-msg";
     msg.textContent = "";
 
+    const periods = Number(form.periods.value);
     const payload = {
       p_applicant: form.applicant.value.trim(),
       p_amount: Number(form.amount.value),
-      p_currency: form.currency.value,
-      p_term_days: form.term_days.value ? Number(form.term_days.value) : null,
+      p_currency: currentBankCurrency,
+      p_term_days: periods > 0 ? periods * 7 : null,
       p_purpose: form.purpose.value.trim() || null
     };
 
-    if (!payload.p_applicant) { msg.className = "form-msg err"; msg.textContent = "请填写申请人"; return; }
+    if (!payload.p_applicant) { msg.className = "form-msg err"; msg.textContent = "请填写用户名"; return; }
     if (!(payload.p_amount > 0)) { msg.className = "form-msg err"; msg.textContent = "请填写有效金额"; return; }
+    if (!(periods > 0)) { msg.className = "form-msg err"; msg.textContent = "请填写有效期限（期）"; return; }
 
     btn.disabled = true;
     try {
@@ -150,6 +274,25 @@
 
   $("refreshBtn").addEventListener("click", refresh);
   $("pollSec").textContent = Math.round(POLL / 1000);
+
+  // 行点击 / 详情弹窗
+  $("loansBody").addEventListener("click", function (e) {
+    const tr = e.target.closest("tr.row-click");
+    if (!tr) return;
+    const id = tr.getAttribute("data-id");
+    const r = loanRows.find(function (x) { return String(x.id) === String(id); });
+    if (r) showDetail(r);
+  });
+  $("loansBody").addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const tr = e.target.closest("tr.row-click");
+    if (!tr) return;
+    e.preventDefault();
+    tr.click();
+  });
+  $("modalClose").addEventListener("click", hideDetail);
+  $("modal").addEventListener("click", function (e) { if (e.target === $("modal")) hideDetail(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") hideDetail(); });
 
   refresh();
   setInterval(refresh, POLL);
