@@ -103,7 +103,8 @@ cross join (
     coalesce(sum(case when upper(payout_status) = 'FULFILLED' then greatest(amount - coalesce(repaid_principal, 0), 0) else 0 end), 0) as outstanding,
     coalesce(sum(coalesce(repaid_principal, 0)), 0) as repaid_principal,
     coalesce(sum(coalesce(repaid_interest, 0)), 0) as interest_earned
-  from public.contract_status
+  from public.contract_status c
+  where exists (select 1 from public.loan_requests l where l.contract_id = c.contract_id)
 ) c
 cross join (
   select

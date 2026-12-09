@@ -125,44 +125,62 @@ async function syncNow() {
       }
     }
 
-    // 生成资金流水（放贷 / 还款），按 dedupe_key 幂等；分两批以保持字段同构
+    // 仅对「已记录在案(已关联到申请)」的合同生成流水，并清理未关联合同的历史自动流水
+    let linkedIds = null;
     try {
-      const disbFlows = [];
-      const repayFlows = [];
-      for (const c of arr) {
-        const n = normalizeLoan(c);
-        if (!n.contract_id) continue;
-        if (String(n.payout_status || "").toUpperCase() === "FULFILLED") {
-          disbFlows.push({
-            dedupe_key: "dis:" + n.contract_id,
-            kind: "disburse",
-            direction: "out",
-            amount: n.amount || 0,
-            principal_part: n.amount || 0,
-            counterparty: n.partner,
-            contract_no: n.local_id,
-            contract_id: n.contract_id,
-            occurred_at: n.payout_time || nowIso
-          });
-        }
-        for (const rd of n.repayments_done || []) {
-          repayFlows.push({
-            dedupe_key: "rep:" + n.contract_id + ":" + rd.condition_id,
-            kind: "repay",
-            direction: "in",
-            amount: rd.total || 0,
-            principal_part: rd.principal || 0,
-            counterparty: n.partner,
-            contract_no: n.local_id,
-            contract_id: n.contract_id,
-            note: rd.interest ? "含利息 " + rd.interest : null
-          });
-        }
-      }
-      if (disbFlows.length) await sb.upsert("fund_flows", disbFlows, "dedupe_key");
-      if (repayFlows.length) await sb.upsert("fund_flows", repayFlows, "dedupe_key");
+      const lr = await sb.get("/loan_requests?select=contract_id&contract_id=not.is.null");
+      linkedIds = (lr || []).map((x) => x.contract_id).filter(Boolean);
     } catch (e) {
-      log("资金流水生成跳过：" + e.message);
+      log("读取已关联合同失败，本轮跳过流水：" + e.message);
+    }
+    if (linkedIds) {
+      const linkedSet = new Set(linkedIds);
+      try {
+        const disbFlows = [];
+        const repayFlows = [];
+        for (const c of arr) {
+          const n = normalizeLoan(c);
+          if (!n.contract_id || !linkedSet.has(n.contract_id)) continue;
+          if (String(n.payout_status || "").toUpperCase() === "FULFILLED") {
+            disbFlows.push({
+              dedupe_key: "dis:" + n.contract_id,
+              kind: "disburse",
+              direction: "out",
+              amount: n.amount || 0,
+              principal_part: n.amount || 0,
+              counterparty: n.partner,
+              contract_no: n.local_id,
+              contract_id: n.contract_id,
+              occurred_at: n.payout_time || nowIso
+            });
+          }
+          for (const rd of n.repayments_done || []) {
+            repayFlows.push({
+              dedupe_key: "rep:" + n.contract_id + ":" + rd.condition_id,
+              kind: "repay",
+              direction: "in",
+              amount: rd.total || 0,
+              principal_part: rd.principal || 0,
+              counterparty: n.partner,
+              contract_no: n.local_id,
+              contract_id: n.contract_id,
+              note: rd.interest ? "含利息 " + rd.interest : null
+            });
+          }
+        }
+        if (disbFlows.length) await sb.upsert("fund_flows", disbFlows, "dedupe_key");
+        if (repayFlows.length) await sb.upsert("fund_flows", repayFlows, "dedupe_key");
+
+        // 清理已不在「记录在案」集合里的自动流水（保留注资/提取）
+        if (linkedIds.length) {
+          const list = linkedIds.map((id) => encodeURIComponent(id)).join(",");
+          await sb.del("fund_flows", "kind=in.(disburse,repay)&contract_id=not.in.(" + list + ")");
+        } else {
+          await sb.del("fund_flows", "kind=in.(disburse,repay)");
+        }
+      } catch (e) {
+        log("资金流水生成跳过：" + e.message);
+      }
     }
 
     let liquid = null;
@@ -322,6 +340,8 @@ async function handleApi(req, res, url) {
     });
     await sb.upsert("contract_status", [{ contract_id: contractId, request_id: id }], "contract_id");
     log("关联合同 " + contractId + " -> 申请 #" + id);
+    // 关联后立即触发一次同步，让该合同的流水尽快出现
+    syncNow().catch((e) => log("关联后同步失败：" + e.message));
     return json(res, 200, { ok: true });
   }
 
