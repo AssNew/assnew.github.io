@@ -125,14 +125,15 @@ async function syncNow() {
       }
     }
 
-    // 生成资金流水（放贷 / 还款），按 dedupe_key 幂等
+    // 生成资金流水（放贷 / 还款），按 dedupe_key 幂等；分两批以保持字段同构
     try {
-      const flows = [];
+      const disbFlows = [];
+      const repayFlows = [];
       for (const c of arr) {
         const n = normalizeLoan(c);
         if (!n.contract_id) continue;
         if (String(n.payout_status || "").toUpperCase() === "FULFILLED") {
-          flows.push({
+          disbFlows.push({
             dedupe_key: "dis:" + n.contract_id,
             kind: "disburse",
             direction: "out",
@@ -145,7 +146,7 @@ async function syncNow() {
           });
         }
         for (const rd of n.repayments_done || []) {
-          flows.push({
+          repayFlows.push({
             dedupe_key: "rep:" + n.contract_id + ":" + rd.condition_id,
             kind: "repay",
             direction: "in",
@@ -158,7 +159,8 @@ async function syncNow() {
           });
         }
       }
-      if (flows.length) await sb.upsert("fund_flows", flows, "dedupe_key");
+      if (disbFlows.length) await sb.upsert("fund_flows", disbFlows, "dedupe_key");
+      if (repayFlows.length) await sb.upsert("fund_flows", repayFlows, "dedupe_key");
     } catch (e) {
       log("资金流水生成跳过：" + e.message);
     }
