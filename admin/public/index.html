@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FIO 银行 · 本地管理端</title>
+<style>
+:root{--bg:#0b1220;--panel:#152238;--bg2:#111b2e;--line:#24344f;--text:#e6edf6;--muted:#8fa2bd;--accent:#35d07f;--accent2:#1f7a4d;--warn:#f0b429;--danger:#ef5b5b;--info:#4aa3ff}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Microsoft YaHei",sans-serif;background:radial-gradient(1200px 600px at 50% -10%,#17253c 0%,var(--bg) 60%);color:var(--text);min-height:100vh;line-height:1.5}
+button{padding:8px 14px;border:none;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04140b;font-weight:700;cursor:pointer;font-size:.85rem}
+button:hover{filter:brightness(1.08)}button:disabled{opacity:.5;cursor:not-allowed}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--text);font-weight:500}
+button.danger{background:linear-gradient(135deg,#ef5b5b,#a83232);color:#fff}
+input,select{padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:#0e1728;color:var(--text);font-size:.86rem;outline:none}
+input:focus,select:focus{border-color:var(--accent)}
+.hidden{display:none!important}
+/* login */
+#login{min-height:100vh;display:grid;place-items:center;padding:20px}
+.login-box{width:340px;background:linear-gradient(180deg,var(--panel),var(--bg2));border:1px solid var(--line);border-radius:18px;padding:28px;text-align:center}
+.login-box .logo{display:grid;place-items:center;width:60px;height:60px;border-radius:16px;margin:0 auto 14px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04140b;font-weight:800;font-size:1.2rem}
+.login-box h1{font-size:1.2rem;margin-bottom:4px}.login-box p{color:var(--muted);font-size:.8rem;margin-bottom:18px}
+.login-box input{width:100%;margin-bottom:12px}.login-box button{width:100%}
+.err{color:var(--danger);font-size:.8rem;min-height:1.1em;margin-top:8px}
+/* layout */
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px clamp(14px,3vw,32px);border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(11,18,32,.8);backdrop-filter:blur(8px);z-index:10;flex-wrap:wrap}
+header .brand{display:flex;align-items:center;gap:12px}
+header .logo{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04140b;font-weight:800}
+header h1{font-size:1.05rem}header .sub{color:var(--muted);font-size:.74rem}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{font-size:.74rem;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.pill.on{color:var(--accent);border-color:rgba(53,208,127,.5)}
+.pill.off{color:var(--warn);border-color:rgba(240,180,41,.5)}
+main{padding:clamp(14px,3vw,28px) clamp(14px,3vw,32px);max-width:1280px;margin:0 auto;display:grid;gap:18px}
+.panel{background:linear-gradient(180deg,var(--panel),var(--bg2));border:1px solid var(--line);border-radius:16px;padding:18px}
+.panel h2{font-size:1rem;margin-bottom:12px;display:flex;align-items:center;gap:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.card{background:#0e1728;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.card .l{color:var(--muted);font-size:.74rem}.card .v{font-size:1.3rem;font-weight:700;font-variant-numeric:tabular-nums}.card.hl .v{color:var(--accent)}
+.bankform{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.bankform label{display:flex;flex-direction:column;gap:5px;font-size:.76rem;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:.82rem}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:600;background:#0e1728}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:none}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+.empty{text-align:center;color:var(--muted);padding:22px}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:.72rem;font-weight:600}
+.badge.pending{color:var(--warn);background:rgba(240,180,41,.12)}
+.badge.approved{color:var(--accent);background:rgba(53,208,127,.12)}
+.badge.rejected{color:var(--danger);background:rgba(239,91,91,.12)}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:.8rem}
+.muted{color:var(--muted)}
+.linkrow{display:flex;gap:6px;align-items:center}
+.linkrow input{width:130px}
+.mini{font-size:.72rem;padding:5px 9px}
+pre.logs{background:#0a111d;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:.72rem;color:var(--muted);max-height:220px;overflow:auto;white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace}
+.toast{position:fixed;right:16px;bottom:16px;padding:10px 16px;border-radius:10px;background:var(--accent);color:#04140b;font-weight:700;font-size:.85rem;opacity:0;transform:translateY(10px);transition:.25s;z-index:50}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast.bad{background:var(--danger);color:#fff}
+</style>
+</head>
+<body>
+
+<!-- 登录 -->
+<div id="login">
+  <div class="login-box">
+    <div class="logo">FIO</div>
+    <h1>本地管理端</h1>
+    <p>仅在本机运行 · 持有管理员 TOKEN</p>
+    <input id="pw" type="password" placeholder="管理端口令" autofocus>
+    <button id="loginBtn">进入</button>
+    <div class="err" id="loginErr"></div>
+  </div>
+</div>
+
+<!-- 主界面 -->
+<div id="app" class="hidden">
+  <header>
+    <div class="brand">
+      <div class="logo">FIO</div>
+      <div>
+        <h1>透明基金会银行 · 管理端</h1>
+        <div class="sub">处理申请 · 关联合同号 · 同步 FIO 数据</div>
+      </div>
+    </div>
+    <div class="actions">
+      <span class="pill" id="fioPill">FIO…</span>
+      <button class="ghost" id="syncBtn">立即同步</button>
+      <button class="ghost" id="logoutBtn">退出</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 资金 -->
+    <section class="panel">
+      <h2>资金公示</h2>
+      <div class="cards">
+        <div class="card"><div class="l">总资金</div><div class="v" id="cTotal">—</div></div>
+        <div class="card"><div class="l">已放贷</div><div class="v" id="cDisb">—</div></div>
+        <div class="card hl"><div class="l">可用余额</div><div class="v" id="cAvail">—</div></div>
+        <div class="card"><div class="l">FIO 流动资金</div><div class="v" id="cLiquid">—</div></div>
+        <div class="card"><div class="l">最近 FIO 同步</div><div class="v" id="cSync" style="font-size:.85rem;font-weight:500">—</div></div>
+      </div>
+      <div class="bankform">
+        <label>总资金（手动维护）
+          <input id="totalInput" type="number" min="0" step="0.01">
+        </label>
+        <label>币种
+          <select id="currencyInput"><option>CIS</option><option>ICA</option><option>NCC</option><option>AIC</option></select>
+        </label>
+        <button id="saveBank">保存</button>
+      </div>
+    </section>
+
+    <!-- 待处理申请 -->
+    <section class="panel">
+      <h2>待处理申请 <span class="pill" id="pendingCount">0</span></h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>#</th><th>时间</th><th>申请人</th><th class="num">金额</th><th>用途</th><th>操作</th></tr></thead>
+          <tbody id="pendingBody"><tr><td colspan="6" class="empty">暂无待处理</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 未关联的 FIO 合同 -->
+    <section class="panel">
+      <h2>操作端（FIO）未关联合同 <span class="pill" id="unlinkedCount">0</span></h2>
+      <p class="muted" style="font-size:.78rem;margin-bottom:10px">从这里复制合同号，填到下面申请行的输入框里完成关联。</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>合同号</th><th>对方</th><th class="num">金额</th><th>FIO 状态</th><th>到期</th><th></th></tr></thead>
+          <tbody id="fioBody"><tr><td colspan="6" class="empty">暂无（需配置 FIO 账号并同步）</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 全部申请 -->
+    <section class="panel">
+      <h2>全部申请记录</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>#</th><th>时间</th><th>申请人</th><th class="num">金额</th><th>用途</th><th>状态</th><th>合同号</th><th>FIO 合同状态</th></tr></thead>
+          <tbody id="allBody"><tr><td colspan="8" class="empty">暂无</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 日志 -->
+    <section class="panel">
+      <h2>运行日志</h2>
+      <pre class="logs" id="logs"></pre>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  let token = sessionStorage.getItem("fio_admin_token") || "";
+  let timer = null;
+
+  function toast(msg, bad){
+    const t = $("toast");
+    t.textContent = msg;
+    t.className = "toast show" + (bad ? " bad" : "");
+    setTimeout(()=>{ t.className = "toast"; }, 2200);
+  }
+
+  async function api(path, method, body){
+    const res = await fetch(path, {
+      method: method || "GET",
+      headers: Object.assign({"Content-Type":"application/json"}, token ? {"x-admin-token":token} : {}),
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : {};
+    if(!res.ok){
+      if(res.status === 401 && path !== "/api/login"){ doLogout(); }
+      throw new Error(data.error || ("HTTP " + res.status));
+    }
+    return data;
+  }
+
+  const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const fmt = v => (v==null?"—":Number(v).toLocaleString("en-US",{maximumFractionDigits:2}));
+  const fmtTime = iso => { if(!iso) return "—"; const d=new Date(iso); return isNaN(d)?"—":d.toLocaleString(); };
+  const badge = s => {
+    const k=(s||"").toLowerCase();
+    const map={pending:"待审核",approved:"已批准",rejected:"已拒绝"};
+    return '<span class="badge '+(["pending","approved","rejected"].includes(k)?k:"")+'">'+(map[k]||esc(s))+'</span>';
+  };
+
+  // ---- 登录 ----
+  async function doLogin(){
+    $("loginErr").textContent="";
+    try{
+      const r = await api("/api/login","POST",{password:$("pw").value});
+      token = r.token;
+      sessionStorage.setItem("fio_admin_token", token);
+      showApp();
+    }catch(e){ $("loginErr").textContent = e.message; }
+  }
+  function doLogout(){
+    if(token) fetch("/api/logout",{method:"POST",headers:{"x-admin-token":token}}).catch(()=>{});
+    token=""; sessionStorage.removeItem("fio_admin_token");
+    if(timer) clearInterval(timer);
+    $("app").classList.add("hidden"); $("login").classList.remove("hidden");
+  }
+  function showApp(){
+    $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+    loadState();
+    if(timer) clearInterval(timer);
+    timer = setInterval(loadState, 10000);
+  }
+
+  // ---- 加载/渲染 ----
+  async function loadState(){
+    if(!token) return;
+    try{
+      const s = await api("/api/state");
+      render(s);
+    }catch(e){ /* 401 handled */ }
+  }
+
+  function render(s){
+    const b = s.bank || {};
+    const reqs = s.requests || [];
+    const contracts = s.contracts || [];
+    const cur = b.currency || s.config.currency || "CIS";
+
+    // FIO 状态
+    const pill = $("fioPill");
+    if(s.config.fioConfigured){ pill.textContent = "FIO 已连接"; pill.className="pill on"; }
+    else { pill.textContent = "FIO 未配置"; pill.className="pill off"; }
+
+    // 资金
+    const disbursed = reqs.filter(r=>r.status==="approved").reduce((a,r)=>a+(Number(r.amount)||0),0);
+    const total = Number(b.total_capital)||0;
+    $("cTotal").textContent = fmt(total)+" "+cur;
+    $("cDisb").textContent = fmt(disbursed)+" "+cur;
+    $("cAvail").textContent = fmt(total-disbursed)+" "+cur;
+    $("cLiquid").textContent = b.fio_liquid==null ? "未同步" : fmt(b.fio_liquid)+" "+cur;
+    $("cSync").textContent = b.last_fio_sync ? fmtTime(b.last_fio_sync) : "—";
+    if(document.activeElement !== $("totalInput")) $("totalInput").value = b.total_capital!=null?b.total_capital:"";
+    $("currencyInput").value = cur;
+
+    // 合同映射
+    const cByCid = {};
+    for(const c of contracts) cByCid[c.contract_id] = c;
+
+    // 待处理
+    const pending = reqs.filter(r=>r.status==="pending");
+    $("pendingCount").textContent = pending.length;
+    $("pendingBody").innerHTML = pending.length ? pending.map(r=>`
+      <tr>
+        <td>${r.id}</td>
+        <td>${fmtTime(r.created_at)}</td>
+        <td>${esc(r.applicant)}</td>
+        <td class="num">${fmt(r.amount)} ${esc(r.currency)}</td>
+        <td>${esc(r.purpose||"—")}</td>
+        <td>
+          <div class="linkrow">
+            <input id="cid-${r.id}" placeholder="FIO 合同号">
+            <button class="mini" onclick="window.__link(${r.id})">关联并批准</button>
+            <button class="mini danger" onclick="window.__reject(${r.id})">拒绝</button>
+          </div>
+        </td>
+      </tr>`).join("") : '<tr><td colspan="6" class="empty">暂无待处理</td></tr>';
+
+    // 未关联 FIO 合同
+    const unlinked = contracts.filter(c=>c.request_id==null);
+    $("unlinkedCount").textContent = unlinked.length;
+    $("fioBody").innerHTML = unlinked.length ? unlinked.map(c=>`
+      <tr>
+        <td class="mono">${esc(c.contract_id)}</td>
+        <td>${esc(c.partner||"—")}</td>
+        <td class="num">${c.amount==null?"—":fmt(c.amount)} ${esc(c.currency||"")}</td>
+        <td>${c.fio_status?'<span class="badge approved">'+esc(c.fio_status)+'</span>':"—"}</td>
+        <td>${fmtTime(c.date_due)}</td>
+        <td><button class="mini ghost" onclick="window.__copy('${esc(c.contract_id)}')">复制</button></td>
+      </tr>`).join("") : '<tr><td colspan="6" class="empty">暂无未关联合同</td></tr>';
+
+    // 全部
+    $("allBody").innerHTML = reqs.length ? reqs.map(r=>{
+      const c = r.contract_id ? cByCid[r.contract_id] : null;
+      return `<tr>
+        <td>${r.id}</td>
+        <td>${fmtTime(r.created_at)}</td>
+        <td>${esc(r.applicant)}</td>
+        <td class="num">${fmt(r.amount)} ${esc(r.currency)}</td>
+        <td>${esc(r.purpose||"—")}</td>
+        <td>${badge(r.status)}</td>
+        <td class="mono">${r.contract_id?esc(r.contract_id):"—"}</td>
+        <td>${c&&c.fio_status?'<span class="badge approved">'+esc(c.fio_status)+'</span>':"—"}</td>
+      </tr>`;
+    }).join("") : '<tr><td colspan="8" class="empty">暂无</td></tr>';
+
+    // 日志
+    $("logs").textContent = (s.logs||[]).join("\n");
+  }
+
+  // ---- 动作 ----
+  window.__copy = function(v){
+    navigator.clipboard.writeText(v).then(()=>toast("已复制 "+v), ()=>toast("复制失败",true));
+  };
+  window.__reject = async function(id){
+    const note = prompt("拒绝原因（可留空）：","");
+    if(note===null) return;
+    try{ await api("/api/reject","POST",{id, note}); toast("已拒绝 #"+id); loadState(); }
+    catch(e){ toast(e.message,true); }
+  };
+  window.__link = async function(id){
+    const cid = ($("cid-"+id).value||"").trim();
+    if(!cid){ toast("请填写合同号",true); return; }
+    try{ await api("/api/link","POST",{id, contract_id:cid}); toast("已关联 #"+id+" ↔ "+cid); loadState(); }
+    catch(e){ toast(e.message,true); }
+  };
+
+  $("loginBtn").onclick = doLogin;
+  $("pw").addEventListener("keydown", e=>{ if(e.key==="Enter") doLogin(); });
+  $("logoutBtn").onclick = doLogout;
+
+  $("saveBank").onclick = async function(){
+    try{
+      await api("/api/bank","POST",{ total_capital: Number($("totalInput").value), currency: $("currencyInput").value });
+      toast("已保存资金"); loadState();
+    }catch(e){ toast(e.message,true); }
+  };
+
+  $("syncBtn").onclick = async function(){
+    const btn = $("syncBtn"); btn.disabled=true; btn.textContent="同步中…";
+    try{ const r = await api("/api/sync","POST"); toast("同步完成：合同 "+r.result.loans+" 条"); loadState(); }
+    catch(e){ toast(e.message,true); }
+    finally{ btn.disabled=false; btn.textContent="立即同步"; }
+  };
+
+  // 启动
+  if(token) showApp(); else $("login").classList.remove("hidden");
+})();
+</script>
+</body>
+</html>

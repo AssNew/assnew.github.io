@@ -1,28 +1,113 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hello World</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: #fff;
-    }
-    h1 {
-      font-size: 4rem;
-      letter-spacing: 2px;
-      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-    }
-  </style>
+  <title>FIO 透明基金会银行</title>
+  <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <h1>Hello World</h1>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">FIO</span>
+      <div>
+        <h1>透明基金会银行</h1>
+        <p class="subtitle">资金与合同状态公开可查 · 数据实时同步</p>
+      </div>
+    </div>
+    <div class="sync">
+      <span id="conn" class="dot dot-wait" title="连接状态"></span>
+      <span id="lastUpdate">加载中…</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- 资金公示 -->
+    <section class="cards" id="bankCards" aria-label="资金公示">
+      <div class="card">
+        <span class="card-label">总资金</span>
+        <span class="card-value" id="totalCapital">—</span>
+        <span class="card-cur" id="bankCurrency"></span>
+      </div>
+      <div class="card">
+        <span class="card-label">已放贷</span>
+        <span class="card-value" id="disbursed">—</span>
+      </div>
+      <div class="card card-accent">
+        <span class="card-label">可用余额</span>
+        <span class="card-value" id="available">—</span>
+      </div>
+      <div class="card">
+        <span class="card-label">链上流动资金</span>
+        <span class="card-value" id="fioLiquid">—</span>
+        <span class="card-hint" id="fioSyncAt"></span>
+      </div>
+    </section>
+
+    <div class="grid">
+      <!-- 申请表单 -->
+      <section class="panel">
+        <h2>提交贷款申请</h2>
+        <form id="loanForm" autocomplete="off">
+          <label>申请人 / 公司名
+            <input name="applicant" required maxlength="120" placeholder="例如：ACME-001 / 张三">
+          </label>
+          <div class="row">
+            <label>申请金额
+              <input name="amount" type="number" min="1" step="0.01" required placeholder="100000">
+            </label>
+            <label>币种
+              <select name="currency">
+                <option value="CIS">CIS</option>
+                <option value="ICA">ICA</option>
+                <option value="NCC">NCC</option>
+                <option value="AIC">AIC</option>
+              </select>
+            </label>
+          </div>
+          <div class="row">
+            <label>期限（天，可选）
+              <input name="term_days" type="number" min="1" step="1" placeholder="30">
+            </label>
+          </div>
+          <label>用途说明（可选）
+            <textarea name="purpose" rows="3" maxlength="500" placeholder="简述贷款用途…"></textarea>
+          </label>
+          <button type="submit" id="submitBtn">提交申请</button>
+          <p id="formMsg" class="form-msg" role="status"></p>
+        </form>
+      </section>
+
+      <!-- 申请/合同列表 -->
+      <section class="panel panel-wide">
+        <div class="panel-head">
+          <h2>贷款与合同公示</h2>
+          <button id="refreshBtn" class="ghost" type="button">刷新</button>
+        </div>
+        <div class="table-wrap">
+          <table id="loansTable">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>申请人</th>
+                <th class="num">金额</th>
+                <th>用途</th>
+                <th>状态</th>
+                <th>合同号</th>
+                <th>合同状态</th>
+              </tr>
+            </thead>
+            <tbody id="loansBody">
+              <tr><td colspan="7" class="empty">加载中…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="footer-note">合同号已脱敏显示；自动刷新间隔 <span id="pollSec">15</span> 秒。</p>
+      </section>
+    </div>
+  </main>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

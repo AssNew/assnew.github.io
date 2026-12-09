@@ -1,0 +1,18 @@
+# dependencies
+node_modules/
+admin/node_modules/
+
+# secrets - never commit (but keep example templates)
+.env
+.env.*
+*.env
+!.env.example
+!admin/.env.example
+
+# local admin secrets
+admin/.env
+
+# misc
+.DS_Store
+Thumbs.db
+*.local

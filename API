@@ -1,0 +1,1494 @@
+FIO API
+ 1.0.0 
+[ Base URL: rest.fnar.net/ ]
+https://doc.fnar.net/api.json
+FIO REST API.
+Instructions for testing the API:
+
+Click on /auth/login endpoint
+Click the Try it out button
+Enter your credentials into the JSON payload
+Copy the resultant value for AuthToken (the GUID inside the quotes)
+Click on Authorize and paste in the AuthToken
+Commands with the lock icon will now function, assuming appropriate parameters/settings are present
+MIT License
+Schemes
+
+https
+Authorize
+auth
+Authentication
+
+
+POST
+​/auth​/login
+Login to FIO
+GET
+​/auth
+Determines if the user is authenticated
+
+GET
+​/auth​/permissions
+Retrieves all permission allowances
+
+GET
+​/auth​/visibility
+Retrieves all allowances given to the user
+
+GET
+​/auth​/visibility​/{PermissionType}
+Retrieves all users where we have the permissionType specified given to us
+
+POST
+​/auth​/refreshauthtoken
+Refreshes the user's auth token
+
+POST
+​/auth​/changepassword
+Changes the user's password
+
+POST
+​/auth​/addpermission
+Add a permission allowance
+
+POST
+​/auth​/deletepermission​/{UserName}
+Delete a permission allowance
+
+POST
+​/auth​/createapikey
+Creates an API key
+
+POST
+​/auth​/revokeapikey
+Revokes an API key
+
+POST
+​/auth​/listapikeys
+Lists all API keys
+
+POST
+​/auth​/creategroup
+Creates a group or modifies an existing group if GroupId is specified
+
+POST
+​/auth​/deletegroup​/{GroupId}
+Deletes a group you own by id
+
+GET
+​/auth​/groups
+Retrieves all groups owned by the current user
+
+GET
+​/auth​/group​/{GroupId}
+Retrieves group by GroupId
+admin
+Administration - Requires admin account
+
+
+GET
+​/admin
+Check if the user is an administrator
+
+GET
+​/admin​/{UserName}
+Checks if the UserName provided exists
+
+GET
+​/admin​/allusers
+Retrieves a list of all usernames provided data from chat messages
+
+GET
+​/admin​/usercount
+Retrieves a count of all usernames provided data from chat messages
+
+GET
+​/admin​/requestdata
+Retrieves request data statistics for this run instance
+
+POST
+​/admin​/create
+Creates an account
+
+POST
+​/admin​/disable
+Disables an account
+
+POST
+​/admin​/clearcxdata
+Clears all CX Data
+
+POST
+​/admin​/clearmatdata
+Clears all MAT Data
+
+POST
+​/admin​/clearjumpcache
+Clears all JumpCache Data
+
+POST
+​/admin​/forceupdatesystemid
+Force update system ids (manual upgrade path)
+
+POST
+​/admin​/resetuserdata​/{UserName}
+Resets the provided username's userdata"
+
+building
+Building (BUI) information
+
+
+POST
+​/building
+Posts building game data (WorldReactorData) to the server. For payload, see FIORest source
+
+GET
+​/building​/allbuildings
+Gets a list of all buildings (WorldReactorData).
+GET
+​/building​/{BuildingTicker}
+Retrieve a payload describing the specified BuildingTicker
+chat
+Chat information
+
+
+POST
+​/chat​/data
+Posts the CHANNEL_DATA payload to the server. For payload, see FIORest source
+
+POST
+​/chat​/message_added
+Posts the CHANNEL_MESSAGE_ADDED payload to the server. For payload, see FIORest source
+
+POST
+​/chat​/message_deleted
+Posts the CHANNEL_MESSAGE_DELETED payload to the server. For payload, see FIORest source
+
+POST
+​/chat​/message_list
+Posts the CHANNEL_MESSAGE_LIST payload to the server. For payload, see FIORest source
+
+GET
+​/chat​/list
+Retrieves a list of searchable channel names and their corresponding ChannelIds
+GET
+​/chat​/display​/{ChannelDescription}
+Retrieves the last 300 messages of the provided ChannelDescription
+GET
+​/chat​/display​/pretty​/{ChannelDescription}
+Retrieves the last 300 messages of the provided ChannelDescription in a 'pretty' (textual) format
+company
+Company information
+
+
+POST
+​/company
+Posts COMPANY_DATA payload. For payload, see FIORest source
+
+POST
+​/company​/data
+Posts COMPANY_DATA_DATA payload. For payload, see FIORest source
+
+GET
+​/company​/code​/{CompanyCode}
+Retrieves company data by CompanyCode
+
+GET
+​/company​/name​/{CompanyName}
+Retrieves company data by CompanyName
+
+contract
+Contract information
+
+
+POST
+​/contract
+Posts CONTRACTS_CONTRACTS payload. See FIORest source for payload definition
+
+POST
+​/contract​/change
+Posts CONTRACTS_CONTRACT payload. See FIORest source for payload definition
+
+GET
+​/contract​/allcontracts
+Retrieves most recent 100 contracts for the current user
+
+GET
+​/contract​/allcontracts​/{UserName}
+Retrieves most recent 100 contracts for the given UserName
+
+GET
+​/contract​/concerns
+Retrieves contracts which can be extended or are within 1 day of ending
+
+GET
+​/contract​/concerns​/{UserName}
+Retrieves concerning contracts for the given UserName
+
+GET
+​/contract​/loans
+Retrieves loan contracts for the current user
+
+GET
+​/contract​/loans​/{UserName}
+Retrieves loan contracts for the given UserName
+
+GET
+​/contract​/taco
+Retrieves taco statistics for EatTacos88
+
+GET
+​/contract​/shipments
+Retrieves information on the location of your shipments
+
+csv
+CSV endpoints for use in spreadsheets.
+In Google Sheets, use: =IMPORTDATA("https://rest.fnar.net/csv/ENDPOINT")
+
+
+GET
+​/csv​/buildings
+Building information
+GET
+​/csv​/buildingcosts
+Building cost information
+GET
+​/csv​/buildingworkforces
+Building workforce information
+GET
+​/csv​/buildingrecipes
+Building recipe information
+GET
+​/csv​/materials
+Material information
+GET
+​/csv​/prices
+Full price information
+GET
+​/csv​/prices​/condensed
+Price information (condensed horizontally)
+GET
+​/csv​/orders
+Price order information
+GET
+​/csv​/bids
+Price bid information
+GET
+​/csv​/recipeinputs
+Recipe input information
+GET
+​/csv​/recipeoutputs
+Recipe output information
+GET
+​/csv​/planets
+Planet information
+GET
+​/csv​/planetresources
+Planet resource information
+GET
+​/csv​/planetproductionfees
+Planet production fee information
+GET
+​/csv​/planetdetail
+Detailed planet information
+GET
+​/csv​/systems
+System information
+GET
+​/csv​/systemlinks
+System links
+GET
+​/csv​/systemplanets
+System planet information
+GET
+​/csv​/infrastructure​/report​/{Planet}
+Infrastructure report for a given planet
+GET
+​/csv​/infrastructure​/allreports
+All infrastructure reports
+GET
+​/csv​/infrastructure​/infos​/{Planet}
+Infrastructure infos for a given planet
+GET
+​/csv​/infrastructure​/allinfos
+All infrastructure infos
+GET
+​/csv​/localmarket​/buy​/{Planet}
+All buy ads on a given planet's LM
+GET
+​/csv​/localmarket​/sell​/{Planet}
+All sell ads on a given planet's LM
+GET
+​/csv​/localmarket​/ship​/{Planet}
+All shipping ads on a given planet's LM
+GET
+​/csv​/cxpc​/{Ticker}
+CXPC data for a given ticker
+GET
+​/csv​/inventory
+A specified user's inventory
+GET
+​/csv​/burnrate
+A specified user's burnrate
+GET
+​/csv​/sites
+A specified user's sites
+GET
+​/csv​/workforce
+A specified user's workforce information
+GET
+​/csv​/cxos
+A specified user's CXOS trades
+cxos
+Commodity exchange orders (CXOS) information
+
+
+POST
+​/cxos
+Posts COMEX_TRADER_ORDERS data payload
+
+POST
+​/cxos​/added
+Posts COMEX_TRADER_ORDER_ADDED data payload
+
+POST
+​/cxos​/removed
+Posts COMEX_TRADER_ORDER_REMOVED data payload
+
+POST
+​/cxos​/updated
+Posts COMEX_TRADER_ORDER_UPDATED data payload
+
+GET
+​/cxos​/{UserName}
+Retrieves CXOS data for provided username. See FIORest source for payload definition
+
+exchange
+Commodity exchange information
+
+
+POST
+​/exchange
+Posts COMEX_BROKER_DATA data payload
+
+GET
+​/exchange​/{ExchangeTicker}
+Retrieves Exchange data for the provided ExchangeTicker
+GET
+​/exchange​/all
+Retrieves summarized information of all exchange data
+GET
+​/exchange​/full
+Retrieves all the exchange data, including order info
+GET
+​/exchange​/station
+Retrieves all exchange station data
+GET
+​/exchange​/cxpc​/{ExchangeTicker}
+Retrieves exchange price chart data for the given ticker
+GET
+​/exchange​/cxpc​/{ExchangeTicker}​/{TimeStamp}
+Retrieves exchange price chart data for the given ticker
+GET
+​/exchange​/orders​/{CompanyCode}
+Retrieves a provided company code's orders on all exchanges
+GET
+​/exchange​/orders​/{CompanyCode}​/{ExchangeCode}
+Retrieves a provided company code's orders on all exchanges
+global
+Global game data
+
+
+POST
+​/global​/comexexchanges
+Posts COMEX_EXCHANGE_LIST data
+
+GET
+​/global​/comexexchanges
+Retrieves COMEX_EXCHANGE_LIST data
+POST
+​/global​/countries
+Posts COUNTRY_REGISTRY_COUNTRIES data
+
+GET
+​/global​/countries
+Retrieves COUNTRY_REGISTRY_COUNTRIES data
+POST
+​/global​/simulationdata
+Posts SIMULATION_DATA data
+
+GET
+​/global​/simulationdata
+Retrieves SIMULATION_DATA data
+GET
+​/global​/workforceneeds
+Retrieves workforce needs
+infrastructure
+Infrastructure information
+
+
+POST
+​/infrastructure
+Posts INFRASTRUCTURE_DATA_DATA data payload
+
+POST
+​/infrastructure​/project
+Posts INFRASTRUCTURE_PROJECTS_DATA data payload
+
+GET
+​/infrastructure​/{PlanetOrInfrastructureId}
+Retrieves infrastucture payload for the given PlanetOrInfrastructureId
+localmarket
+Local Market information
+
+
+POST
+​/localmarket
+Posts LOCAL_MARKET_DATA_DATA data payload
+
+GET
+​/localmarket​/{LocalMarketId}
+Retrieves LocalMarket data for the provided LocalMarketId
+GET
+​/localmarket​/planet​/{Planet}
+Retrieves LocalMarket data for provided Planet
+GET
+​/localmarket​/planet​/{Planet}​/{Type}
+Retrieves LocalMarket data for provided Planet and specified type
+GET
+​/localmarket​/shipping​/source​/{SourcePlanet}
+Retrieves shipping LocalMarket data for the provided Planet where the pick-up location is SourcePlanet
+GET
+​/localmarket​/shipping​/destination​/{DestinationPlanet}
+Retrieves shipping LocalMarket data for the provided Planet where the drop-off location is DestinationPlanet
+GET
+​/localmarket​/company​/{Company}
+Retrieves all ads found by specified Company
+POST
+​/localmarket​/search
+Searches all local markets for a given material
+material
+Material information
+
+
+POST
+​/material
+Posts WORLD_MATERIAL_CATEGORIES payload
+
+GET
+​/material​/allmaterials
+Retrieves all materials. See FIORest source for payload definition
+GET
+​/material​/{MaterialTicker}
+Retrieves an individual material by Ticker. See FIORest source for payload definition
+GET
+​/material​/category​/{CategoryName}
+Retrieves all materials that belong to the provided CategoryName. See FIORest source for payload definition
+planet
+Planet information
+
+
+POST
+​/planet
+Posts PLANET_DATA_DATA payload
+
+POST
+​/planet​/cogc
+Posts PLANET_COGC_DATA payload
+
+POST
+​/planet​/sites
+Posts PLANET_SITES payload
+
+POST
+​/planet​/search
+Searches for a planet given the parameters in the payload
+
+GET
+​/planet​/allplanets
+Retrieves a list of all planets (minimal payload)
+GET
+​/planet​/allplanets​/full
+Retrieves all planet data for all planets
+GET
+​/planet​/{Planet}
+Retrieves planet payload. See FIORest for payload definition
+GET
+​/planet​/sites​/{Planet}
+Retrieves the planet sites payload. See FIORest for payload definition
+GET
+​/planet​/sitescount​/{Planet}
+Retrieves the number of planet sites for the provided Planet
+production
+Production information
+
+
+POST
+​/production
+Posts PRODUCTION_SITE_PRODUCTION_LINES payload
+
+GET
+​/production​/{UserName}
+Retrieve all production lines for provided UserName
+
+GET
+​/production​/planets​/{UserName}
+Retrieve all the planets where production lines are present for the provided UserName
+
+GET
+​/production​/{UserName}​/{Planet}
+Retrieve production line for the given UserName on the specified Planet
+
+rain
+Rain google sheet helpers
+
+
+GET
+​/rain​/buildings
+Retrieves all building data
+GET
+​/rain​/buildingcosts
+Retrieves all building cost data (normalized)
+GET
+​/rain​/buildingworkforces
+Retrieves all building workforce data (normalized)
+GET
+​/rain​/buildingrecipes
+Retrieves all building recipe data (normalized)
+GET
+​/rain​/materials
+Retrieves all material data
+GET
+​/rain​/prices
+Retrieves all CX price data
+GET
+​/rain​/recipeinputs
+Retrieves all recipe input data (normalized)
+GET
+​/rain​/recipeoutputs
+Retrieves all recipe output data (normalized)
+GET
+​/rain​/planetresources
+Retrieves all planet resource data (normalized)
+GET
+​/rain​/userliquid​/{UserName}
+Retrieves liquid asset data for the given UserName
+
+GET
+​/rain​/userplanets​/{UserName}
+Retrieves planets for the given UserName
+
+GET
+​/rain​/userplanetbuildings​/{UserName}
+Retrieves planet buildings for the given UserName
+
+GET
+​/rain​/userplanetbuildingreclaimables​/{UserName}
+Retrieves planet building reclaimables for the given UserName
+
+GET
+​/rain​/userplanetproduction​/{UserName}
+Retrieves planet production for the given UserName
+
+GET
+​/rain​/userplanetproductioninput​/{UserName}
+Retrieves planet production inputs for the given UserName
+
+GET
+​/rain​/userplanetproductionoutput​/{UserName}
+Retrieves planet production outputs for the given UserName
+
+GET
+​/rain​/userplanetworkforce​/{UserName}
+Retrieves planet production workforces for the given UserName
+
+GET
+​/rain​/userstorage​/{UserName}
+Retrieves planet production workforces for the given UserName
+
+recipes
+Recipes information
+
+
+GET
+​/recipes​/{Ticker}
+Retrieves the recipes for a given ticker
+GET
+​/recipes​/allrecipes
+Retrieve all recipes
+
+ship
+Ship information
+
+
+POST
+​/ship​/ships
+Posts SHIP_SHIPS payload
+
+POST
+​/ship​/flights
+Posts SHIP_FLIGHT_FLIGHTS payload
+
+GET
+​/ship​/ships​/{UserName}
+Retrieves ship data
+
+GET
+​/ship​/ships​/fuel​/{UserName}
+Retrieves ship fuel store data
+
+GET
+​/ship​/flights​/{UserName}
+Retrieves ship flight data
+
+sites
+Sites information
+
+
+POST
+​/sites
+Posts SITE_SITES payload
+
+POST
+​/sites​/warehouses
+Posts STORAGE_WAREHOUSES payload
+
+GET
+​/sites​/{UserName}
+Retrieves site data
+
+GET
+​/sites​/planets​/{UserName}
+Retrieves list of planets user has site data for
+
+GET
+​/sites​/{UserName}​/{Planet}
+Retrieves list of planets user has site data for
+
+GET
+​/sites​/warehouses​/{UserName}
+Retrieves all warehouse sites the user has
+
+POST
+​/storage
+Posts STORAGE_STORAGES payload
+
+storage
+Storage information
+
+
+POST
+​/storage​/change
+Posts STORAGE_CHANGE payload
+
+GET
+​/storage​/{UserName}
+Retrieves storage data
+
+GET
+​/storage​/planets​/{UserName}
+Retrieves list of Planets where storage data exists for UserName
+
+GET
+​/storage​/{UserName}​/{StorageDescription}
+Retrieves list of Planets where storage data exists for UserName
+
+systemstars
+SystemStars and WorldSectors information
+
+
+POST
+​/systemstars
+Posts SYSTEM_STARS_DATA payload
+
+GET
+​/systemstars
+Retrieves system star data
+
+POST
+​/systemstars​/worldsectors
+Posts WORLD_SECTORS payload
+
+GET
+​/systemstars​/worldsectors
+Retrieves world sector data
+
+GET
+​/systemstars​/jumpcount​/{Source}​/{Destination}
+Retrieves jump count from source to destination specified
+
+GET
+​/systemstars​/jumproute​/{Source}​/{Destination}
+Retrieves jump route from source to destination specified
+
+POST
+​/systemstars​/star
+Posts SYSTEM_STAR data
+
+GET
+​/systemstars​/star​/{Star}
+Retrieves SYSTEM_STAR data provided a Star definition
+user
+User information
+
+
+POST
+​/user
+Posts USER_DATA payload
+
+GET
+​/user​/allusers
+Retrieves all FIO users
+
+GET
+​/user​/{UserName}
+Retrieves userdata for specified UserName
+
+POST
+​/user​/resetalldata
+Resets the current user's data.
+
+usersettings
+UserSettings information
+
+
+POST
+​/usersettings​/general
+Currently unused. Will be used in the future
+
+GET
+​/usersettings​/general
+Currently unused. Will be used in the future
+
+GET
+​/usersettings​/general​/{UserName}
+Currently unused. Will be used in the future
+
+POST
+​/usersettings​/burnrate​/addexclusion
+Adds a BurnRateExclusion
+POST
+​/usersettings​/burnrate​/deleteexclusion
+Deletes a BurnRateExclusion
+GET
+​/usersettings​/burnrate​/{UserName}
+Retrieves BurnRateSettings for the specified user
+
+GET
+​/usersettings​/burnrate​/{UserName}​/{PlanetNaturalId}
+Retrivies BurnRateSettings for the specified user on the specified planet
+
+POST
+​/usersettings​/burnrate​/yellowthreshold
+Currently unused. Will be used in the future
+
+POST
+​/usersettings​/burnrate​/redthreshold
+Currently unused. Will be used in the future
+
+version
+Version information
+
+
+GET
+​/version​/latest
+Retrieves latest version number of the FIOUI
+GET
+​/version​/releasenotes
+Retrieves latest version release notes of the FIOUI as an rtf file
+GET
+​/version​/download
+Retrieves latest FIOUI setup executable
+GET
+​/version​/extension​/download
+Redirects you to to the FIO Chrome Extension page
+GET
+​/version​/extension​/script
+Retrieves the latest version of the FIO uploader script
+workforce
+Workforce information
+
+
+POST
+​/workforce
+Posts WORKFORCE_WORKFORCES payload
+
+GET
+​/workforce​/{UserName}
+Retrieves workforce data for the specified user
+
+GET
+​/workforce​/planets​/{UserName}
+Retrieves list of planets where the specified user has Workforce data
+
+GET
+​/workforce​/{UserName}​/{Planet}
+Retrieves workforce data for the specified usernaem and planet
+
+requiresAuth
+Requires the user be authenticated
+
+
+GET
+​/auth
+Determines if the user is authenticated
+
+GET
+​/auth​/permissions
+Retrieves all permission allowances
+
+GET
+​/auth​/visibility
+Retrieves all allowances given to the user
+
+GET
+​/auth​/visibility​/{PermissionType}
+Retrieves all users where we have the permissionType specified given to us
+
+POST
+​/auth​/refreshauthtoken
+Refreshes the user's auth token
+
+POST
+​/auth​/changepassword
+Changes the user's password
+
+POST
+​/auth​/addpermission
+Add a permission allowance
+
+POST
+​/auth​/deletepermission​/{UserName}
+Delete a permission allowance
+
+POST
+​/auth​/createapikey
+Creates an API key
+
+POST
+​/auth​/revokeapikey
+Revokes an API key
+
+POST
+​/auth​/listapikeys
+Lists all API keys
+
+POST
+​/auth​/creategroup
+Creates a group or modifies an existing group if GroupId is specified
+
+POST
+​/auth​/deletegroup​/{GroupId}
+Deletes a group you own by id
+
+GET
+​/auth​/groups
+Retrieves all groups owned by the current user
+
+POST
+​/building
+Posts building game data (WorldReactorData) to the server. For payload, see FIORest source
+
+POST
+​/chat​/data
+Posts the CHANNEL_DATA payload to the server. For payload, see FIORest source
+
+POST
+​/chat​/message_added
+Posts the CHANNEL_MESSAGE_ADDED payload to the server. For payload, see FIORest source
+
+POST
+​/chat​/message_deleted
+Posts the CHANNEL_MESSAGE_DELETED payload to the server. For payload, see FIORest source
+
+POST
+​/chat​/message_list
+Posts the CHANNEL_MESSAGE_LIST payload to the server. For payload, see FIORest source
+
+POST
+​/company
+Posts COMPANY_DATA payload. For payload, see FIORest source
+
+POST
+​/company​/data
+Posts COMPANY_DATA_DATA payload. For payload, see FIORest source
+
+GET
+​/company​/code​/{CompanyCode}
+Retrieves company data by CompanyCode
+
+GET
+​/company​/name​/{CompanyName}
+Retrieves company data by CompanyName
+
+POST
+​/contract
+Posts CONTRACTS_CONTRACTS payload. See FIORest source for payload definition
+
+POST
+​/contract​/change
+Posts CONTRACTS_CONTRACT payload. See FIORest source for payload definition
+
+GET
+​/contract​/allcontracts
+Retrieves most recent 100 contracts for the current user
+
+GET
+​/contract​/allcontracts​/{UserName}
+Retrieves most recent 100 contracts for the given UserName
+
+GET
+​/contract​/concerns
+Retrieves contracts which can be extended or are within 1 day of ending
+
+GET
+​/contract​/concerns​/{UserName}
+Retrieves concerning contracts for the given UserName
+
+GET
+​/contract​/loans
+Retrieves loan contracts for the current user
+
+GET
+​/contract​/loans​/{UserName}
+Retrieves loan contracts for the given UserName
+
+GET
+​/contract​/taco
+Retrieves taco statistics for EatTacos88
+
+GET
+​/contract​/shipments
+Retrieves information on the location of your shipments
+
+POST
+​/cxos
+Posts COMEX_TRADER_ORDERS data payload
+
+POST
+​/cxos​/added
+Posts COMEX_TRADER_ORDER_ADDED data payload
+
+POST
+​/cxos​/removed
+Posts COMEX_TRADER_ORDER_REMOVED data payload
+
+POST
+​/cxos​/updated
+Posts COMEX_TRADER_ORDER_UPDATED data payload
+
+GET
+​/cxos​/{UserName}
+Retrieves CXOS data for provided username. See FIORest source for payload definition
+
+POST
+​/exchange
+Posts COMEX_BROKER_DATA data payload
+
+POST
+​/infrastructure
+Posts INFRASTRUCTURE_DATA_DATA data payload
+
+POST
+​/infrastructure​/project
+Posts INFRASTRUCTURE_PROJECTS_DATA data payload
+
+POST
+​/localmarket
+Posts LOCAL_MARKET_DATA_DATA data payload
+
+POST
+​/material
+Posts WORLD_MATERIAL_CATEGORIES payload
+
+GET
+​/material​/allmaterials
+Retrieves all materials. See FIORest source for payload definition
+POST
+​/planet
+Posts PLANET_DATA_DATA payload
+
+POST
+​/planet​/cogc
+Posts PLANET_COGC_DATA payload
+
+POST
+​/planet​/sites
+Posts PLANET_SITES payload
+
+POST
+​/production
+Posts PRODUCTION_SITE_PRODUCTION_LINES payload
+
+GET
+​/production​/{UserName}
+Retrieve all production lines for provided UserName
+
+GET
+​/production​/planets​/{UserName}
+Retrieve all the planets where production lines are present for the provided UserName
+
+GET
+​/production​/{UserName}​/{Planet}
+Retrieve production line for the given UserName on the specified Planet
+
+GET
+​/rain​/userliquid​/{UserName}
+Retrieves liquid asset data for the given UserName
+
+GET
+​/rain​/userplanets​/{UserName}
+Retrieves planets for the given UserName
+
+GET
+​/rain​/userplanetbuildings​/{UserName}
+Retrieves planet buildings for the given UserName
+
+GET
+​/rain​/userplanetbuildingreclaimables​/{UserName}
+Retrieves planet building reclaimables for the given UserName
+
+GET
+​/rain​/userplanetproduction​/{UserName}
+Retrieves planet production for the given UserName
+
+GET
+​/rain​/userplanetproductioninput​/{UserName}
+Retrieves planet production inputs for the given UserName
+
+GET
+​/rain​/userplanetproductionoutput​/{UserName}
+Retrieves planet production outputs for the given UserName
+
+GET
+​/rain​/userplanetworkforce​/{UserName}
+Retrieves planet production workforces for the given UserName
+
+GET
+​/rain​/userstorage​/{UserName}
+Retrieves planet production workforces for the given UserName
+
+POST
+​/ship​/ships
+Posts SHIP_SHIPS payload
+
+POST
+​/ship​/flights
+Posts SHIP_FLIGHT_FLIGHTS payload
+
+GET
+​/ship​/ships​/{UserName}
+Retrieves ship data
+
+GET
+​/ship​/ships​/fuel​/{UserName}
+Retrieves ship fuel store data
+
+GET
+​/ship​/flights​/{UserName}
+Retrieves ship flight data
+
+POST
+​/sites
+Posts SITE_SITES payload
+
+POST
+​/sites​/warehouses
+Posts STORAGE_WAREHOUSES payload
+
+GET
+​/sites​/{UserName}
+Retrieves site data
+
+GET
+​/sites​/planets​/{UserName}
+Retrieves list of planets user has site data for
+
+GET
+​/sites​/{UserName}​/{Planet}
+Retrieves list of planets user has site data for
+
+GET
+​/sites​/warehouses​/{UserName}
+Retrieves all warehouse sites the user has
+
+POST
+​/storage
+Posts STORAGE_STORAGES payload
+
+POST
+​/storage​/change
+Posts STORAGE_CHANGE payload
+
+GET
+​/storage​/{UserName}
+Retrieves storage data
+
+GET
+​/storage​/planets​/{UserName}
+Retrieves list of Planets where storage data exists for UserName
+
+GET
+​/storage​/{UserName}​/{StorageDescription}
+Retrieves list of Planets where storage data exists for UserName
+
+POST
+​/systemstars​/star
+Posts SYSTEM_STAR data
+
+POST
+​/user
+Posts USER_DATA payload
+
+GET
+​/user​/allusers
+Retrieves all FIO users
+
+GET
+​/user​/{UserName}
+Retrieves userdata for specified UserName
+
+POST
+​/user​/resetalldata
+Resets the current user's data.
+
+POST
+​/usersettings​/general
+Currently unused. Will be used in the future
+
+GET
+​/usersettings​/general
+Currently unused. Will be used in the future
+
+GET
+​/usersettings​/general​/{UserName}
+Currently unused. Will be used in the future
+
+POST
+​/usersettings​/burnrate​/addexclusion
+Adds a BurnRateExclusion
+POST
+​/usersettings​/burnrate​/deleteexclusion
+Deletes a BurnRateExclusion
+GET
+​/usersettings​/burnrate​/{UserName}
+Retrieves BurnRateSettings for the specified user
+
+GET
+​/usersettings​/burnrate​/{UserName}​/{PlanetNaturalId}
+Retrivies BurnRateSettings for the specified user on the specified planet
+
+POST
+​/usersettings​/burnrate​/yellowthreshold
+Currently unused. Will be used in the future
+
+POST
+​/usersettings​/burnrate​/redthreshold
+Currently unused. Will be used in the future
+
+POST
+​/workforce
+Posts WORKFORCE_WORKFORCES payload
+
+GET
+​/workforce​/{UserName}
+Retrieves workforce data for the specified user
+
+GET
+​/workforce​/planets​/{UserName}
+Retrieves list of planets where the specified user has Workforce data
+
+GET
+​/workforce​/{UserName}​/{Planet}
+Retrieves workforce data for the specified usernaem and planet
+
+requiresAdminAuth
+Requires the user be an admini and authenticated
+
+
+GET
+​/admin
+Check if the user is an administrator
+
+GET
+​/admin​/{UserName}
+Checks if the UserName provided exists
+
+GET
+​/admin​/allusers
+Retrieves a list of all usernames provided data from chat messages
+
+GET
+​/admin​/usercount
+Retrieves a count of all usernames provided data from chat messages
+
+GET
+​/admin​/requestdata
+Retrieves request data statistics for this run instance
+
+POST
+​/admin​/create
+Creates an account
+
+POST
+​/admin​/disable
+Disables an account
+
+POST
+​/admin​/clearcxdata
+Clears all CX Data
+
+POST
+​/admin​/clearmatdata
+Clears all MAT Data
+
+POST
+​/admin​/clearjumpcache
+Clears all JumpCache Data
+
+POST
+​/admin​/forceupdatesystemid
+Force update system ids (manual upgrade path)
+
+POST
+​/admin​/resetuserdata​/{UserName}
+Resets the provided username's userdata"
+
+POST
+​/global​/comexexchanges
+Posts COMEX_EXCHANGE_LIST data
+
+POST
+​/global​/countries
+Posts COUNTRY_REGISTRY_COUNTRIES data
+
+POST
+​/global​/simulationdata
+Posts SIMULATION_DATA data
+
+POST
+​/systemstars
+Posts SYSTEM_STARS_DATA payload
+
+POST
+​/systemstars​/worldsectors
+Posts WORLD_SECTORS payload
+
+permissionFlight
+Requires flight permission be assigned to you (does not apply is requesting data for yourself)
+
+
+GET
+​/ship​/ships​/{UserName}
+Retrieves ship data
+
+GET
+​/ship​/ships​/fuel​/{UserName}
+Retrieves ship fuel store data
+
+GET
+​/ship​/flights​/{UserName}
+Retrieves ship flight data
+
+permissionBuilding
+Requires building permission be assigned to you (does not apply is requesting data for yourself)
+
+
+GET
+​/rain​/userplanetbuildings​/{UserName}
+Retrieves planet buildings for the given UserName
+
+GET
+​/rain​/userplanetbuildingreclaimables​/{UserName}
+Retrieves planet building reclaimables for the given UserName
+
+GET
+​/sites​/{UserName}
+Retrieves site data
+
+GET
+​/sites​/planets​/{UserName}
+Retrieves list of planets user has site data for
+
+GET
+​/sites​/{UserName}​/{Planet}
+Retrieves list of planets user has site data for
+
+GET
+​/sites​/warehouses​/{UserName}
+Retrieves all warehouse sites the user has
+
+permissionStorage
+Requires storage permission be assigned to you (does not apply is requesting data for yourself)
+
+
+GET
+​/company​/code​/{CompanyCode}
+Retrieves company data by CompanyCode
+
+GET
+​/company​/name​/{CompanyName}
+Retrieves company data by CompanyName
+
+GET
+​/rain​/userliquid​/{UserName}
+Retrieves liquid asset data for the given UserName
+
+GET
+​/rain​/userplanets​/{UserName}
+Retrieves planets for the given UserName
+
+GET
+​/rain​/userstorage​/{UserName}
+Retrieves planet production workforces for the given UserName
+
+GET
+​/storage​/{UserName}
+Retrieves storage data
+
+GET
+​/storage​/planets​/{UserName}
+Retrieves list of Planets where storage data exists for UserName
+
+GET
+​/storage​/{UserName}​/{StorageDescription}
+Retrieves list of Planets where storage data exists for UserName
+
+GET
+​/usersettings​/burnrate​/{UserName}
+Retrieves BurnRateSettings for the specified user
+
+GET
+​/usersettings​/burnrate​/{UserName}​/{PlanetNaturalId}
+Retrivies BurnRateSettings for the specified user on the specified planet
+
+permissionProduction
+Requires flight production be assigned to you (does not apply is requesting data for yourself)
+
+
+GET
+​/production​/{UserName}
+Retrieve all production lines for provided UserName
+
+GET
+​/production​/planets​/{UserName}
+Retrieve all the planets where production lines are present for the provided UserName
+
+GET
+​/production​/{UserName}​/{Planet}
+Retrieve production line for the given UserName on the specified Planet
+
+GET
+​/rain​/userplanetproduction​/{UserName}
+Retrieves planet production for the given UserName
+
+GET
+​/rain​/userplanetproductioninput​/{UserName}
+Retrieves planet production inputs for the given UserName
+
+GET
+​/rain​/userplanetproductionoutput​/{UserName}
+Retrieves planet production outputs for the given UserName
+
+permissionWorkforce
+Requires workforce permission be assigned to you (does not apply is requesting data for yourself)
+
+
+GET
+​/rain​/userplanetworkforce​/{UserName}
+Retrieves planet production workforces for the given UserName
+
+GET
+​/usersettings​/burnrate​/{UserName}
+Retrieves BurnRateSettings for the specified user
+
+GET
+​/usersettings​/burnrate​/{UserName}​/{PlanetNaturalId}
+Retrivies BurnRateSettings for the specified user on the specified planet
+
+GET
+​/workforce​/{UserName}
+Retrieves workforce data for the specified user
+
+GET
+​/workforce​/planets​/{UserName}
+Retrieves list of planets where the specified user has Workforce data
+
+GET
+​/workforce​/{UserName}​/{Planet}
+Retrieves workforce data for the specified usernaem and planet
+
+permissionExperts
+Requires experts permission be assigned to you (does not apply is requesting data for yourself)
+
+
+permissionContracts
+Requires contracts permission be assigned to you (does not apply is requesting data for yourself)
+
+
+GET
+​/contract​/allcontracts​/{UserName}
+Retrieves most recent 100 contracts for the given UserName
+
+GET
+​/contract​/concerns​/{UserName}
+Retrieves concerning contracts for the given UserName
+
+GET
+​/contract​/loans​/{UserName}
+Retrieves loan contracts for the given UserName
+
+GET
+​/contract​/taco
+Retrieves taco statistics for EatTacos88
+
+GET
+​/cxos​/{UserName}
+Retrieves CXOS data for provided username. See FIORest source for payload definition
+
+permissionShipmentTracking
+Requires shipment tracking permission be assigned to you.
+
+
+GET
+​/contract​/shipments
+Retrieves information on the location of your shipments
+
+Models
+Auth_LoginAndPassword
+Auth_LoginResponse
+Auth_ChangePassword
+Auth_PermissionAllowance
+Auth_CreateApiKey
+Auth_RevokeApiKey
+Auth_CreateGroupPayload
+Auth_CreateGroupResponse
+Admin_Create
+Admin_Disable
+Chat_ListItem
+Planet_ListItem
+Planet_SearchRequest
+LocalMarket_Search
+Rain_Building
+Rain_BuildingCost
+Rain_BuildingWorkforce
+Rain_BuildingRecipe
+Rain_Material
+Rain_Prices
+Rain_RecipeInput
+Rain_RecipeOutput
+Rain_PlanetResource
+Rain_Liquid
+Rain_UserPlanet
+Rain_PlanetBuilding
+Rain_PlanetBuildingReclaimable
+Rain_PlanetProduction
+Rain_PlanetProductionInput
+Rain_PlanetProductionOutput
+Rain_PlanetWorkforce
+Rain_Storage
+Recipe_MinimalRecipe
+Recipe_MinimalInput
+Recipe_MinimalOutput
+SystemStars_JumpRoute
+UserSettings_BurnRate_Exclusion

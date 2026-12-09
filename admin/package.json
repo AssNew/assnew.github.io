@@ -1,0 +1,14 @@
+{
+  "name": "fio-bank-admin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FIO 透明基金会银行 - 本地管理端（仅在本机运行，持有管理员 TOKEN）",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
