@@ -17,10 +17,13 @@ create table if not exists public.loan_requests (
                  check (status in ('pending','approved','rejected')),
   contract_id  text,                                     -- 管理员关联的 FIO 合同号
   admin_note   text,                                     -- 管理员备注
+  client_ip    text,                                     -- 提交来源 IP（内部限流用，不对外）
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
   decided_at   timestamptz
 );
+create index if not exists idx_loan_requests_ip  on public.loan_requests (client_ip, created_at desc);
+create index if not exists idx_loan_requests_app on public.loan_requests (lower(applicant), created_at desc);
 
 -- FIO 操作端同步回来的合同状态（含未关联的，供管理员挑选合同号）
 create table if not exists public.contract_status (
@@ -80,6 +83,15 @@ create table if not exists public.fund_flows (
 );
 create index if not exists idx_fund_flows_time on public.fund_flows (occurred_at desc);
 
+-- 限流计数表（原子计数，防并发绕过；固定 10 分钟窗口桶）
+create table if not exists public.submit_throttle (
+  scope        text        not null,   -- 'ip:<ip>' 或 'app:<小写用户名>'
+  bucket_start timestamptz not null,   -- 10 分钟窗口起点
+  cnt          integer     not null default 0,
+  primary key (scope, bucket_start)
+);
+alter table public.submit_throttle enable row level security;
+
 -- ---------- updated_at 触发器 ----------
 create or replace function public.touch_updated_at()
 returns trigger as $$
@@ -102,7 +114,7 @@ create trigger trg_ann_touch before update on public.announcements
   for each row execute function public.touch_updated_at();
 
 -- ---------- 提交申请的 RPC（security definer）----------
--- 让匿名用户只能"插入一条 pending 申请"，无法篡改状态 / 合同号
+-- 匿名用户只能"插入一条 pending 申请"；此处做后端校验 + 限流 + 去重
 create or replace function public.submit_loan_request(
   p_applicant text,
   p_amount    numeric,
@@ -116,23 +128,115 @@ set search_path = public
 as $$
 declare
   v_id bigint;
+  v_cur text;
+  v_bank_currency text;
+  v_allowed text[] := array['CIS','ICA','NCC','AIC'];
+  v_ip text := '';
+  v_hdr json;
+  v_bucket timestamptz;
+  v_gbucket timestamptz;
+  v_n int;
 begin
-  if p_applicant is null or length(btrim(p_applicant)) = 0 then
-    raise exception '申请人不能为空';
+  -- 申请人：去空白 + 非空 + 长度 + 正则
+  p_applicant := btrim(coalesce(p_applicant, ''));
+  if length(p_applicant) = 0 then
+    raise exception '用户名不能为空';
   end if;
-  if p_amount is null or p_amount <= 0 or p_amount > 1000000000000 then
-    raise exception '金额无效';
+  if length(p_applicant) > 20 then
+    raise exception '用户名不能超过20个字符';
+  end if;
+  if p_applicant !~ '^[A-Za-z0-9_\- \u4e00-\u9fa5]+$' then
+    raise exception '用户名含非法字符';
   end if;
 
-  insert into public.loan_requests (applicant, amount, currency, term_days, purpose, status)
-  values (
-    left(btrim(p_applicant), 120),
-    p_amount,
-    coalesce(nullif(btrim(p_currency), ''), 'CIS'),
-    p_term_days,
-    left(p_purpose, 500),
-    'pending'
-  )
+  -- 金额：>0 且最多 8 位
+  if p_amount is null or p_amount <= 0 then
+    raise exception '金额必须大于0';
+  end if;
+  if p_amount > 99999999 then
+    raise exception '金额超出上限(最多8位)';
+  end if;
+
+  -- 期限：>=1 且上限（999期*7=6993，留余量 7000）
+  if p_term_days is not null then
+    if p_term_days < 1 then
+      raise exception '期限必须≥1天';
+    end if;
+    if p_term_days > 7000 then
+      raise exception '期限超出上限';
+    end if;
+  end if;
+
+  -- 用途：长度
+  p_purpose := nullif(btrim(coalesce(p_purpose, '')), '');
+  if length(coalesce(p_purpose, '')) > 200 then
+    raise exception '用途说明不能超过200个字符';
+  end if;
+
+  -- 币种：等于银行币种 或 在白名单内
+  v_cur := upper(btrim(coalesce(p_currency, 'CIS')));
+  select upper(currency) into v_bank_currency from public.bank_state where id = 1;
+  if v_cur <> coalesce(v_bank_currency, '') and not (v_cur = any(v_allowed)) then
+    raise exception '币种非法';
+  end if;
+
+  -- 去重（在计数之前，重复请求直接拒绝，避免占用配额）
+  select count(*) into v_n from public.loan_requests
+    where lower(applicant) = lower(p_applicant)
+      and amount = p_amount
+      and status = 'pending'
+      and created_at > now() - interval '24 hours';
+  if v_n > 0 then
+    raise exception '存在重复的待审申请';
+  end if;
+
+  -- 取请求来源 IP（尽量取可信头；Supabase 下通常只有 x-forwarded-for）
+  begin
+    v_hdr := nullif(current_setting('request.headers', true), '')::json;
+    v_ip := coalesce(
+      nullif(btrim(v_hdr ->> 'cf-connecting-ip'), ''),
+      nullif(btrim(v_hdr ->> 'x-real-ip'), ''),
+      nullif(btrim(split_part(coalesce(v_hdr ->> 'x-forwarded-for', ''), ',', 1)), '')
+    );
+  exception when others then
+    v_hdr := null;
+  end;
+
+  -- 固定 10 分钟窗口桶（原子计数，防并发绕过）
+  v_bucket := to_timestamp(floor(extract(epoch from now()) / 600) * 600);
+
+  -- 每 IP 限流：10 分钟内最多 5 次（超限返回 -1，不抛异常，确保计数落库）
+  if v_ip is not null and v_ip <> '' then
+    insert into public.submit_throttle (scope, bucket_start, cnt)
+    values ('ip:' || v_ip, v_bucket, 1)
+    on conflict (scope, bucket_start) do update set cnt = submit_throttle.cnt + 1
+    returning cnt into v_n;
+    if v_n > 5 then
+      return -1;
+    end if;
+  end if;
+
+  -- 每申请人限流：10 分钟内最多 3 次
+  insert into public.submit_throttle (scope, bucket_start, cnt)
+  values ('app:' || lower(p_applicant), v_bucket, 1)
+  on conflict (scope, bucket_start) do update set cnt = submit_throttle.cnt + 1
+  returning cnt into v_n;
+  if v_n > 3 then
+    return -1;
+  end if;
+
+  -- 全局：每 30 分钟最多接受 5 条（超限返回 -2）
+  v_gbucket := to_timestamp(floor(extract(epoch from now()) / 1800) * 1800);
+  insert into public.submit_throttle (scope, bucket_start, cnt)
+  values ('global', v_gbucket, 1)
+  on conflict (scope, bucket_start) do update set cnt = submit_throttle.cnt + 1
+  returning cnt into v_n;
+  if v_n > 5 then
+    return -2;
+  end if;
+
+  insert into public.loan_requests (applicant, amount, currency, term_days, purpose, status, client_ip)
+  values (p_applicant, p_amount, v_cur, p_term_days, p_purpose, 'pending', v_ip)
   returning id into v_id;
 
   return v_id;
@@ -144,7 +248,7 @@ grant execute on function public.submit_loan_request(text, numeric, text, intege
 
 -- ---------- 公开视图（脱敏）----------
 -- 资金公示
--- 资金公示（流入口径：总资金 - 未回收 + 利息 + 注资 - 提取）
+-- 资金公示（仅公开列：币种/总资金/未回收/可用/已收利息/更新时间）
 drop view if exists public.public_bank;
 create view public.public_bank as
 select
@@ -152,20 +256,12 @@ select
   b.total_capital,
   c.outstanding,
   (b.total_capital - c.outstanding + c.interest_earned + coalesce(f.inject, 0) - coalesce(f.withdraw, 0)) as available,
-  c.disbursed,
-  c.repaid_principal,
   c.interest_earned,
-  coalesce(f.inject, 0) as injected,
-  coalesce(f.withdraw, 0) as withdrawn,
-  b.fio_liquid,
-  b.last_fio_sync,
   b.updated_at
 from public.bank_state b
 cross join (
   select
-    coalesce(sum(case when upper(payout_status) = 'FULFILLED' then amount else 0 end), 0) as disbursed,
     coalesce(sum(case when upper(payout_status) = 'FULFILLED' then greatest(amount - coalesce(repaid_principal, 0), 0) else 0 end), 0) as outstanding,
-    coalesce(sum(coalesce(repaid_principal, 0)), 0) as repaid_principal,
     coalesce(sum(coalesce(repaid_interest, 0)), 0) as interest_earned
   from public.contract_status c
   where exists (select 1 from public.loan_requests l where l.contract_id = c.contract_id)
@@ -204,7 +300,6 @@ select
   c.repaid_principal,
   c.repaid_interest,
   c.date_due,
-  c.last_synced_at,
   l.created_at,
   l.decided_at
 from public.loan_requests l

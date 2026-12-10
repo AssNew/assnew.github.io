@@ -12,6 +12,11 @@ alter table public.contract_status add column if not exists repaid_principal num
 alter table public.contract_status add column if not exists repaid_interest  numeric(20,2);
 create index if not exists idx_contract_status_local_id on public.contract_status (local_id);
 
+-- 1b) loan_requests 添加来源 IP + 限流索引
+alter table public.loan_requests add column if not exists client_ip text;
+create index if not exists idx_loan_requests_ip  on public.loan_requests (client_ip, created_at desc);
+create index if not exists idx_loan_requests_app on public.loan_requests (lower(applicant), created_at desc);
+
 -- 2) 公告表 + 触发器 + RLS
 create table if not exists public.announcements (
   id          bigint generated always as identity primary key,
@@ -55,6 +60,109 @@ create table if not exists public.fund_flows (
 create index if not exists idx_fund_flows_time on public.fund_flows (occurred_at desc);
 alter table public.fund_flows enable row level security;
 
+-- 2b2) 限流计数表（原子计数，防并发绕过；固定 10 分钟窗口桶）
+create table if not exists public.submit_throttle (
+  scope        text        not null,
+  bucket_start timestamptz not null,
+  cnt          integer     not null default 0,
+  primary key (scope, bucket_start)
+);
+alter table public.submit_throttle enable row level security;
+
+-- 2c) 提交申请 RPC（后端校验 + 限流 + 去重）
+create or replace function public.submit_loan_request(
+  p_applicant text,
+  p_amount    numeric,
+  p_currency  text default 'CIS',
+  p_term_days integer default null,
+  p_purpose   text default null
+) returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id bigint;
+  v_cur text;
+  v_bank_currency text;
+  v_allowed text[] := array['CIS','ICA','NCC','AIC'];
+  v_ip text := '';
+  v_hdr json;
+  v_bucket timestamptz;
+  v_gbucket timestamptz;
+  v_n int;
+begin
+  p_applicant := btrim(coalesce(p_applicant, ''));
+  if length(p_applicant) = 0 then raise exception '用户名不能为空'; end if;
+  if length(p_applicant) > 20 then raise exception '用户名不能超过20个字符'; end if;
+  if p_applicant !~ '^[A-Za-z0-9_\- \u4e00-\u9fa5]+$' then raise exception '用户名含非法字符'; end if;
+
+  if p_amount is null or p_amount <= 0 then raise exception '金额必须大于0'; end if;
+  if p_amount > 99999999 then raise exception '金额超出上限(最多8位)'; end if;
+
+  if p_term_days is not null then
+    if p_term_days < 1 then raise exception '期限必须≥1天'; end if;
+    if p_term_days > 7000 then raise exception '期限超出上限'; end if;
+  end if;
+
+  p_purpose := nullif(btrim(coalesce(p_purpose, '')), '');
+  if length(coalesce(p_purpose, '')) > 200 then raise exception '用途说明不能超过200个字符'; end if;
+
+  v_cur := upper(btrim(coalesce(p_currency, 'CIS')));
+  select upper(currency) into v_bank_currency from public.bank_state where id = 1;
+  if v_cur <> coalesce(v_bank_currency, '') and not (v_cur = any(v_allowed)) then raise exception '币种非法'; end if;
+
+  -- 去重（计数之前）
+  select count(*) into v_n from public.loan_requests
+    where lower(applicant) = lower(p_applicant)
+      and amount = p_amount and status = 'pending'
+      and created_at > now() - interval '24 hours';
+  if v_n > 0 then raise exception '存在重复的待审申请'; end if;
+
+  begin
+    v_hdr := nullif(current_setting('request.headers', true), '')::json;
+    v_ip := coalesce(
+      nullif(btrim(v_hdr ->> 'cf-connecting-ip'), ''),
+      nullif(btrim(v_hdr ->> 'x-real-ip'), ''),
+      nullif(btrim(split_part(coalesce(v_hdr ->> 'x-forwarded-for', ''), ',', 1)), '')
+    );
+  exception when others then v_hdr := null;
+  end;
+
+  v_bucket := to_timestamp(floor(extract(epoch from now()) / 600) * 600);
+
+  if v_ip is not null and v_ip <> '' then
+    insert into public.submit_throttle (scope, bucket_start, cnt)
+    values ('ip:' || v_ip, v_bucket, 1)
+    on conflict (scope, bucket_start) do update set cnt = submit_throttle.cnt + 1
+    returning cnt into v_n;
+    if v_n > 5 then return -1; end if;
+  end if;
+
+  insert into public.submit_throttle (scope, bucket_start, cnt)
+  values ('app:' || lower(p_applicant), v_bucket, 1)
+  on conflict (scope, bucket_start) do update set cnt = submit_throttle.cnt + 1
+  returning cnt into v_n;
+  if v_n > 3 then return -1; end if;
+
+  v_gbucket := to_timestamp(floor(extract(epoch from now()) / 1800) * 1800);
+  insert into public.submit_throttle (scope, bucket_start, cnt)
+  values ('global', v_gbucket, 1)
+  on conflict (scope, bucket_start) do update set cnt = submit_throttle.cnt + 1
+  returning cnt into v_n;
+  if v_n > 5 then return -2; end if;
+
+  insert into public.loan_requests (applicant, amount, currency, term_days, purpose, status, client_ip)
+  values (p_applicant, p_amount, v_cur, p_term_days, p_purpose, 'pending', v_ip)
+  returning id into v_id;
+
+  return v_id;
+end;
+$$;
+
+revoke all on function public.submit_loan_request(text, numeric, text, integer, text) from public;
+grant execute on function public.submit_loan_request(text, numeric, text, integer, text) to anon, authenticated, service_role;
+
 -- 3) 刷新公开视图：展示游戏内短合同号 + 分期进度（用途/期限仍返回，供详情面板使用）
 drop view if exists public.public_loans;
 create view public.public_loans as
@@ -74,13 +182,12 @@ select
   c.repaid_principal,
   c.repaid_interest,
   c.date_due,
-  c.last_synced_at,
   l.created_at,
   l.decided_at
 from public.loan_requests l
 left join public.contract_status c on c.contract_id = l.contract_id;
 
--- 3b) 资金公示视图（流入口径：总资金 - 未回收 + 利息 + 注资 - 提取）
+-- 3b) 资金公示视图（仅公开列：币种/总资金/未回收/可用/已收利息/更新时间）
 drop view if exists public.public_bank;
 create view public.public_bank as
 select
@@ -88,20 +195,12 @@ select
   b.total_capital,
   c.outstanding,
   (b.total_capital - c.outstanding + c.interest_earned + coalesce(f.inject, 0) - coalesce(f.withdraw, 0)) as available,
-  c.disbursed,
-  c.repaid_principal,
   c.interest_earned,
-  coalesce(f.inject, 0) as injected,
-  coalesce(f.withdraw, 0) as withdrawn,
-  b.fio_liquid,
-  b.last_fio_sync,
   b.updated_at
 from public.bank_state b
 cross join (
   select
-    coalesce(sum(case when upper(payout_status) = 'FULFILLED' then amount else 0 end), 0) as disbursed,
     coalesce(sum(case when upper(payout_status) = 'FULFILLED' then greatest(amount - coalesce(repaid_principal, 0), 0) else 0 end), 0) as outstanding,
-    coalesce(sum(coalesce(repaid_principal, 0)), 0) as repaid_principal,
     coalesce(sum(coalesce(repaid_interest, 0)), 0) as interest_earned
   from public.contract_status c
   where exists (select 1 from public.loan_requests l where l.contract_id = c.contract_id)

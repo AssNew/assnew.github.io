@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KHN 圣猫基金会银行</title>
-  <link rel="stylesheet" href="./styles.css?v=20261210a">
+  <link rel="stylesheet" href="./styles.css?v=20261210b">
 </head>
 <body>
   <header class="topbar">
@@ -56,16 +56,16 @@
         <h2>提交贷款申请</h2>
         <form id="loanForm" autocomplete="off">
           <label>用户名
-            <input name="applicant" required maxlength="120" placeholder="例如：MioandMeow">
+            <input name="applicant" required maxlength="20" placeholder="≤20字符，例如 MioandMeow">
           </label>
           <label>申请金额
-            <input name="amount" type="number" min="1" step="0.01" required placeholder="1000000">
+            <input name="amount" type="number" min="1" max="99999999" step="0.01" required placeholder="≤8位，如 1000000">
           </label>
           <label>期限（期，7天一期）
-            <input name="periods" type="number" min="1" step="1" required placeholder="例如 4 期 = 28 天">
+            <input name="periods" type="number" min="1" max="999" step="1" required placeholder="≤3位，如 4 期 = 28 天">
           </label>
           <label>用途说明
-            <textarea name="purpose" rows="3" maxlength="500" placeholder="简述贷款用途…"></textarea>
+            <textarea name="purpose" rows="3" maxlength="200" placeholder="≤200字符，简述贷款用途…"></textarea>
           </label>
           <button type="submit" id="submitBtn">提交申请</button>
           <p id="formMsg" class="form-msg" role="status"></p>
@@ -129,6 +129,6 @@
     </div>
   </div>
 
-  <script src="./config.js?v=20261210a"></script>
-  <script src="./app.js?v=20261210a"></script>
+  <script src="./config.js?v=20261210b"></script>
+  <script src="./app.js?v=20261210b"></script>
 </body></html>

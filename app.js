@@ -48,7 +48,7 @@
   }
 
   async function loadBank() {
-    const rows = await getJSON("/public_bank?select=*");
+    const rows = await getJSON("/public_bank?select=currency,total_capital,outstanding,available,interest_earned,updated_at");
     const b = Array.isArray(rows) ? rows[0] : rows;
     if (!b) return;
     currentBankCurrency = b.currency || currentBankCurrency;
@@ -107,7 +107,7 @@
   async function loadLoans() {
     let rows;
     try {
-      rows = await getJSON("/public_loans?select=*&order=created_at.desc&limit=200");
+      rows = await getJSON("/public_loans?select=id,applicant,amount,currency,term_days,purpose,status,contract_no,fio_status,payout_status,installments_total,installments_paid,repaid_principal,repaid_interest,date_due,created_at,decided_at&order=created_at.desc&limit=200");
     } catch (e) {
       rows = [];
     }
@@ -173,7 +173,7 @@
   async function loadAnnouncements() {
     const box = $("annList");
     try {
-      const rows = await getJSON("/announcements?select=*&order=pinned.desc,created_at.desc&limit=30");
+      const rows = await getJSON("/announcements?select=id,title,body,pinned,created_at&order=pinned.desc,created_at.desc&limit=30");
       if (!Array.isArray(rows) || rows.length === 0) {
         box.innerHTML = '<p class="empty">暂无公告</p>';
         return;
@@ -196,7 +196,7 @@
   async function loadFundFlows() {
     const body = $("flowsBody");
     try {
-      const rows = await getJSON("/public_fund_flows?select=*&limit=200");
+      const rows = await getJSON("/public_fund_flows?select=id,kind,direction,amount,counterparty,contract_no,note,occurred_at&limit=200");
       if (!Array.isArray(rows) || rows.length === 0) {
         body.innerHTML = '<tr><td colspan="6" class="empty">暂无资金流水</td></tr>';
         return;
@@ -238,18 +238,30 @@
     msg.className = "form-msg";
     msg.textContent = "";
 
-    const periods = Number(form.periods.value);
-    const payload = {
-      p_applicant: form.applicant.value.trim(),
-      p_amount: Number(form.amount.value),
-      p_currency: currentBankCurrency,
-      p_term_days: periods > 0 ? periods * 7 : null,
-      p_purpose: form.purpose.value.trim() || null
-    };
+    const applicant = form.applicant.value.trim();
+    const amountStr = String(form.amount.value).trim();
+    const periodsStr = String(form.periods.value).trim();
+    const purpose = form.purpose.value.trim();
+    const amount = Number(amountStr);
+    const periods = Number(periodsStr);
+    const APPLICANT_RE = /^[A-Za-z0-9_\- \u4e00-\u9fa5]+$/;
 
-    if (!payload.p_applicant) { msg.className = "form-msg err"; msg.textContent = "请填写用户名"; return; }
-    if (!(payload.p_amount > 0)) { msg.className = "form-msg err"; msg.textContent = "请填写有效金额"; return; }
-    if (!(periods > 0)) { msg.className = "form-msg err"; msg.textContent = "请填写有效期限（期）"; return; }
+    if (!applicant) { msg.className = "form-msg err"; msg.textContent = "请填写用户名"; return; }
+    if (applicant.length > 20) { msg.className = "form-msg err"; msg.textContent = "用户名不能超过 20 个字符"; return; }
+    if (!APPLICANT_RE.test(applicant)) { msg.className = "form-msg err"; msg.textContent = "用户名仅允许中英文、数字、空格、下划线、连字符"; return; }
+    if (amountStr.length > 8) { msg.className = "form-msg err"; msg.textContent = "申请金额最多 8 位数字"; return; }
+    if (!(amount > 0)) { msg.className = "form-msg err"; msg.textContent = "请填写有效金额"; return; }
+    if (periodsStr.length > 3) { msg.className = "form-msg err"; msg.textContent = "期限最多 3 位"; return; }
+    if (!(periods >= 1)) { msg.className = "form-msg err"; msg.textContent = "请填写有效期限（期）"; return; }
+    if (purpose.length > 200) { msg.className = "form-msg err"; msg.textContent = "用途说明不能超过 200 个字符"; return; }
+
+    const payload = {
+      p_applicant: applicant,
+      p_amount: amount,
+      p_currency: currentBankCurrency,
+      p_term_days: periods * 7,
+      p_purpose: purpose || null
+    };
 
     btn.disabled = true;
     try {
@@ -258,9 +270,22 @@
         headers: Object.assign({ "Content-Type": "application/json" }, H),
         body: JSON.stringify(payload)
       });
-      if (!r.ok) throw new Error(await r.text());
+      const bodyText = await r.text();
+      if (!r.ok) {
+        let m = bodyText;
+        try { const j = JSON.parse(bodyText); m = j.message || j.error || bodyText; } catch (e) { /* keep raw */ }
+        throw new Error(m);
+      }
+      const newId = Number(String(bodyText).replace(/"/g, ""));
+      if (!(newId > 0)) {
+        msg.className = "form-msg err";
+        msg.textContent = newId === -2
+          ? "本时段申请名额已满（每半小时最多 5 条），请稍后再试"
+          : "提交过于频繁，请稍后再试";
+        return;
+      }
       msg.className = "form-msg ok";
-      msg.textContent = "提交成功！申请编号 #" + (await r.text()).replace(/"/g, "");
+      msg.textContent = "提交成功！申请编号 #" + newId;
       form.reset();
       refresh();
     } catch (err) {
