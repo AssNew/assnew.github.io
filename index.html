@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KHN 圣猫基金会银行</title>
-  <link rel="stylesheet" href="./styles.css?v=20261210b">
+  <link rel="stylesheet" href="./styles.css?v=20261211a">
 </head>
 <body>
   <header class="topbar">
@@ -24,19 +24,14 @@
   <main>
     <!-- 资金公示 -->
     <section class="cards" id="bankCards" aria-label="资金公示">
-      <div class="card">
-        <span class="card-label">总资金</span>
-        <span class="card-value" id="totalCapital">—</span>
+      <div class="card card-accent">
+        <span class="card-label">可用资金</span>
+        <span class="card-value" id="available">—</span>
         <span class="card-cur" id="bankCurrency"></span>
       </div>
       <div class="card">
         <span class="card-label">未回收放贷</span>
         <span class="card-value" id="outstanding">—</span>
-        <span class="card-cur" id="bankCurrency"></span>
-      </div>
-      <div class="card card-accent">
-        <span class="card-label">可用余额</span>
-        <span class="card-value" id="available">—</span>
       </div>
       <div class="card">
         <span class="card-label">已收利息</span>
@@ -76,7 +71,10 @@
       <section class="panel panel-wide">
         <div class="panel-head">
           <h2>贷款与合同公示</h2>
-          <button id="refreshBtn" class="ghost" type="button">刷新</button>
+          <div class="panel-tools">
+            <label class="check-inline"><input type="checkbox" id="showRejectedChk"> 显示已拒绝</label>
+            <button id="refreshBtn" class="ghost" type="button">刷新</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table id="loansTable">
@@ -94,7 +92,10 @@
             </tbody>
           </table>
         </div>
-        <p class="footer-note">点击任意行查看详情 · 自动刷新间隔 <span id="pollSec">15</span> 秒。</p>
+        <div class="load-more-wrap">
+          <button id="loadMoreBtn" class="ghost" type="button" hidden>加载更多</button>
+        </div>
+        <p class="footer-note">默认隐藏已拒绝 · 点击任意行查看详情 · 自动刷新间隔 <span id="pollSec">15</span> 秒。</p>
       </section>
     </div>
 
@@ -129,6 +130,6 @@
     </div>
   </div>
 
-  <script src="./config.js?v=20261210b"></script>
-  <script src="./app.js?v=20261210b"></script>
+  <script src="./config.js?v=20261211a"></script>
+  <script src="./app.js?v=20261211a"></script>
 </body></html>

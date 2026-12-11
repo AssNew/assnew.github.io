@@ -116,6 +116,10 @@ main { padding: clamp(16px, 3vw, 32px) clamp(16px, 4vw, 48px); max-width: 1200px
 .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 h2 { font-size: 1.05rem; margin-bottom: 14px; }
 .panel-head h2 { margin-bottom: 0; }
+.panel-tools { display: flex; align-items: center; gap: 12px; }
+.check-inline { display: flex; flex-direction: row; align-items: center; gap: 6px; color: var(--muted); font-size: 0.8rem; }
+.check-inline input { width: auto; }
+.load-more-wrap { text-align: center; margin-top: 12px; }
 
 form { display: flex; flex-direction: column; gap: 12px; }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; color: var(--muted); }

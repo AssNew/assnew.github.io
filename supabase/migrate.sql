@@ -174,6 +174,7 @@ select
   l.term_days,
   l.purpose,
   l.status,
+  l.admin_note,
   c.local_id            as contract_no,
   c.fio_status,
   c.payout_status,
@@ -192,7 +193,6 @@ drop view if exists public.public_bank;
 create view public.public_bank as
 select
   b.currency,
-  b.total_capital,
   c.outstanding,
   (b.total_capital - c.outstanding + c.interest_earned + coalesce(f.inject, 0) - coalesce(f.withdraw, 0)) as available,
   c.interest_earned,

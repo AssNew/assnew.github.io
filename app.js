@@ -48,11 +48,10 @@
   }
 
   async function loadBank() {
-    const rows = await getJSON("/public_bank?select=currency,total_capital,outstanding,available,interest_earned,updated_at");
+    const rows = await getJSON("/public_bank?select=currency,outstanding,available,interest_earned,updated_at");
     const b = Array.isArray(rows) ? rows[0] : rows;
     if (!b) return;
     currentBankCurrency = b.currency || currentBankCurrency;
-    $("totalCapital").textContent = fmtNum(b.total_capital);
     $("outstanding").textContent = fmtNum(b.outstanding);
     $("available").textContent = fmtNum(b.available);
     $("interestEarned").textContent = fmtNum(b.interest_earned);
@@ -104,17 +103,33 @@
     return d + " 天";
   }
 
-  async function loadLoans() {
-    let rows;
+  const LOANS_PAGE = 20;
+  let loansShown = LOANS_PAGE;
+  let showRejected = false;
+
+  const LOAN_COLS = "id,applicant,amount,currency,term_days,purpose,status,contract_no,fio_status,payout_status,installments_total,installments_paid,repaid_principal,repaid_interest,date_due,created_at,decided_at";
+  const LOAN_COLS_WITH_NOTE = LOAN_COLS + ",admin_note";
+
+  async function fetchLoans(cols) {
+    const filter = showRejected ? "" : "&status=neq.rejected";
+    return await getJSON("/public_loans?select=" + cols + filter + "&order=id.desc&limit=" + loansShown);
+  }
+
+  async function loadLoans(reset) {
+    if (reset) loansShown = LOANS_PAGE;
+    let rows = [];
     try {
-      rows = await getJSON("/public_loans?select=id,applicant,amount,currency,term_days,purpose,status,contract_no,fio_status,payout_status,installments_total,installments_paid,repaid_principal,repaid_interest,date_due,created_at,decided_at&order=created_at.desc&limit=200");
+      rows = await fetchLoans(LOAN_COLS_WITH_NOTE);
     } catch (e) {
-      rows = [];
+      try { rows = await fetchLoans(LOAN_COLS); }
+      catch (e2) { rows = []; }
     }
     loanRows = Array.isArray(rows) ? rows : [];
     const body = $("loansBody");
     if (!loanRows.length) {
-      body.innerHTML = '<tr><td colspan="5" class="empty">暂无申请</td></tr>';
+      body.innerHTML = '<tr><td colspan="5" class="empty">' +
+        (showRejected ? "暂无申请" : "暂无申请（已隐藏已拒绝）") + "</td></tr>";
+      if ($("loadMoreBtn")) $("loadMoreBtn").hidden = true;
       return;
     }
     body.innerHTML = loanRows.map(function (r) {
@@ -122,14 +137,18 @@
       const contract = r.contract_no
         ? '<span class="mono">' + escapeHtml(r.contract_no) + "</span>"
         : '<span class="muted">—</span>';
+      const reasonMark = (r.status === "rejected" && r.admin_note)
+        ? ' <span class="muted" style="font-size:.72rem">（有理由）</span>'
+        : "";
       return '<tr class="row-click" data-id="' + r.id + '" tabindex="0">' +
         "<td>" + fmtTime(r.created_at) + "</td>" +
         "<td>" + escapeHtml(r.applicant || "") + "</td>" +
         '<td class="num">' + fmtNum(r.amount) + " " + escapeHtml(r.currency || "") + "</td>" +
         "<td>" + contract + "</td>" +
-        '<td><span class="badge ' + cs.cls + '">' + escapeHtml(cs.label) + "</span></td>" +
+        '<td><span class="badge ' + cs.cls + '">' + escapeHtml(cs.label) + "</span>" + reasonMark + "</td>" +
         "</tr>";
     }).join("");
+    if ($("loadMoreBtn")) $("loadMoreBtn").hidden = !(loanRows.length >= loansShown);
   }
 
   function showDetail(r) {
@@ -150,6 +169,7 @@
       ["审批时间", r.decided_at ? fmtTime(r.decided_at) : "—"],
       ["申请状态", STATUS_LABEL[(r.status || "").toLowerCase()] || r.status || "—"]
     ];
+    if (r.admin_note) items.push(["备注 / 拒绝理由", r.admin_note]);
     $("modalBody").innerHTML =
       '<h3 class="modal-title">申请详情 #' + r.id + "</h3>" +
       '<dl class="detail-list">' +
@@ -298,6 +318,18 @@
   });
 
   $("refreshBtn").addEventListener("click", refresh);
+  if ($("showRejectedChk")) {
+    $("showRejectedChk").addEventListener("change", function (e) {
+      showRejected = e.target.checked;
+      loadLoans(true);
+    });
+  }
+  if ($("loadMoreBtn")) {
+    $("loadMoreBtn").addEventListener("click", function () {
+      loansShown += LOANS_PAGE;
+      loadLoans(false);
+    });
+  }
   $("pollSec").textContent = Math.round(POLL / 1000);
 
   // 行点击 / 详情弹窗
