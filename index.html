@@ -3,126 +3,213 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>KHN 圣猫基金会银行</title>
-  <link rel="stylesheet" href="./styles.css?v=20261211a">
+  <meta name="theme-color" content="#030707">
+  <title>KHN 圣猫基金会银行 · PRUN 透明资金终端</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css?v=20261213b">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo">KHN</span>
-      <div>
-        <h1>KHN 圣猫基金会银行</h1>
-        <p class="subtitle">数据实时同步</p>
+  <div class="app-shell">
+    <!-- 左侧 PRUNplanner 风格紧凑导航栏 -->
+    <aside class="sidebar" aria-label="视图导航">
+      <div class="sidebar-brand">
+        <span class="brand-mark">KHN</span>
+        <div class="brand-text">
+          <span class="brand-name">KHN BANK</span>
+          <span class="brand-sub">FIO LEDGER</span>
+        </div>
       </div>
-    </div>
-    <div class="sync">
-      <span id="conn" class="dot dot-wait" title="连接状态"></span>
-      <span id="lastUpdate">加载中…</span>
-    </div>
-  </header>
 
-  <main>
-    <!-- 资金公示 -->
-    <section class="cards" id="bankCards" aria-label="资金公示">
-      <div class="card card-accent">
-        <span class="card-label">可用资金</span>
-        <span class="card-value" id="available">—</span>
-        <span class="card-cur" id="bankCurrency"></span>
+      <nav class="sidebar-nav">
+        <div class="nav-group-label">OVERVIEW</div>
+        <a href="#sec-overview" class="nav-item active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span>资金总览</span>
+        </a>
+        <a href="#sec-notices" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <span>基金会公告</span>
+        </a>
+
+        <div class="nav-group-label">OPERATIONS</div>
+        <a href="#sec-apply" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+          <span>提交贷款申请</span>
+        </a>
+        <a href="#sec-loans" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+          <span>贷款与合同</span>
+        </a>
+        <a href="#sec-flows" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+          <span>资金流向</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="cx-legend">
+          <span class="cx-chip cx-ic1">ICA</span>
+          <span class="cx-chip cx-ci1">CIS</span>
+          <span class="cx-chip cx-ai1">AIC</span>
+          <span class="cx-chip cx-nc1">NCC</span>
+        </div>
+        <div class="sidebar-note">Prosperous Universe · FIO</div>
       </div>
-      <div class="card">
-        <span class="card-label">未回收放贷</span>
-        <span class="card-value" id="outstanding">—</span>
-      </div>
-      <div class="card">
-        <span class="card-label">已收利息</span>
-        <span class="card-value" id="interestEarned">—</span>
-      </div>
-    </section>
+    </aside>
 
-    <!-- 公告 -->
-    <section class="panel announcements">
-      <h2>公告</h2>
-      <div id="annList" class="ann-list"><p class="empty">加载中…</p></div>
-    </section>
-
-    <div class="grid">
-      <!-- 申请表单 -->
-      <section class="panel">
-        <h2>提交贷款申请</h2>
-        <form id="loanForm" autocomplete="off">
-          <label>用户名
-            <input name="applicant" required maxlength="20" placeholder="≤20字符，例如 MioandMeow">
-          </label>
-          <label>申请金额
-            <input name="amount" type="number" min="1" max="99999999" step="0.01" required placeholder="≤8位，如 1000000">
-          </label>
-          <label>期限（期，7天一期）
-            <input name="periods" type="number" min="1" max="999" step="1" required placeholder="≤3位，如 4 期 = 28 天">
-          </label>
-          <label>用途说明
-            <textarea name="purpose" rows="3" maxlength="200" placeholder="≤200字符，简述贷款用途…"></textarea>
-          </label>
-          <button type="submit" id="submitBtn">提交申请</button>
-          <p id="formMsg" class="form-msg" role="status"></p>
-        </form>
-      </section>
-
-      <!-- 申请/合同列表 -->
-      <section class="panel panel-wide">
-        <div class="panel-head">
-          <h2>贷款与合同公示</h2>
-          <div class="panel-tools">
-            <label class="check-inline"><input type="checkbox" id="showRejectedChk"> 显示已拒绝</label>
-            <button id="refreshBtn" class="ghost" type="button">刷新</button>
+    <!-- 右侧主视口 -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1>KHN 圣猫基金会银行</h1>
+          <span class="sep">/</span>
+          <span class="subtitle">公开账本与 FIO 合同同步终端</span>
+        </div>
+        <div class="topbar-right">
+          <div class="sync-status">
+            <span id="conn" class="dot dot-wait" title="连接状态"></span>
+            <span id="lastUpdate">连接中…</span>
           </div>
+          <button id="refreshBtn" class="ghost" type="button">刷新</button>
         </div>
-        <div class="table-wrap">
-          <table id="loansTable">
-            <thead>
-              <tr>
-                <th>提交时间</th>
-                <th>申请人</th>
-                <th class="num">金额</th>
-                <th>合同号</th>
-                <th>合同状态</th>
-              </tr>
-            </thead>
-            <tbody id="loansBody">
-              <tr><td colspan="5" class="empty">加载中…</td></tr>
-            </tbody>
-          </table>
+      </header>
+
+      <main class="main-content">
+        <!-- 资金公示矩阵 -->
+        <section class="cards" id="sec-overview" aria-label="资金公示">
+          <div class="card card-accent" id="bankCards">
+            <div class="card-head">
+              <span class="card-label">AVAILABLE LIQUIDITY · 可用资金</span>
+              <span class="card-cur" id="bankCurrency"></span>
+            </div>
+            <div class="card-value" id="available">—</div>
+            <div class="card-foot">当前可调度放贷余额</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <span class="card-label">OUTSTANDING · 未回收放贷</span>
+            </div>
+            <div class="card-value" id="outstanding">—</div>
+            <div class="card-foot">已放款尚在履约期的在途本金</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <span class="card-label">INTEREST EARNED · 累计已收利息</span>
+            </div>
+            <div class="card-value card-pos" id="interestEarned">—</div>
+            <div class="card-foot">历史累计实收利息收益</div>
+          </div>
+        </section>
+
+        <!-- 公告 -->
+        <section class="panel announcements" id="sec-notices">
+          <div class="panel-head">
+            <h2>基金会公告</h2>
+            <span class="panel-tag">NOTICES</span>
+          </div>
+          <div id="annList" class="ann-list"><p class="empty">加载中…</p></div>
+        </section>
+
+        <!-- 双栏业务区：申请表单 + 合同表 -->
+        <div class="grid">
+          <section class="panel" id="sec-apply">
+            <div class="panel-head">
+              <h2>提交贷款申请</h2>
+              <span class="panel-tag">NEW REQUEST</span>
+            </div>
+            <form id="loanForm" autocomplete="off">
+              <label>
+                <span>用户名 / 公司名</span>
+                <input name="applicant" required maxlength="20" placeholder="≤20 字符，例如 MioandMeow">
+              </label>
+              <div class="row">
+                <label>
+                  <span>申请金额</span>
+                  <input name="amount" type="number" min="1" max="99999999" step="0.01" required placeholder="如 1000000">
+                </label>
+                <label>
+                  <span>期限（期 · 7天/期）</span>
+                  <input name="periods" type="number" min="1" max="999" step="1" required placeholder="如 4">
+                </label>
+              </div>
+              <label>
+                <span>用途说明</span>
+                <textarea name="purpose" rows="3" maxlength="200" placeholder="≤200 字符，简述贷款用途与还款计划…"></textarea>
+              </label>
+              <button type="submit" id="submitBtn">提交贷款申请</button>
+              <p id="formMsg" class="form-msg" role="status"></p>
+            </form>
+          </section>
+
+          <section class="panel panel-wide" id="sec-loans">
+            <div class="panel-head">
+              <h2>贷款与合同公示</h2>
+              <div class="panel-tools">
+                <label class="check-inline">
+                  <input type="checkbox" id="showRejectedChk">
+                  <span>显示已拒绝</span>
+                </label>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table id="loansTable">
+                <thead>
+                  <tr>
+                    <th>提交时间</th>
+                    <th>申请人</th>
+                    <th class="num">金额</th>
+                    <th>合同号</th>
+                    <th>合同状态</th>
+                  </tr>
+                </thead>
+                <tbody id="loansBody">
+                  <tr><td colspan="5" class="empty">加载中…</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-foot">
+              <div class="load-more-wrap">
+                <button id="loadMoreBtn" class="ghost" type="button" hidden>加载更多</button>
+              </div>
+              <p class="footer-note">默认隐藏已拒绝 · 点击任意行查看详情 · 自动刷新间隔 <span id="pollSec">15</span>s</p>
+            </div>
+          </section>
         </div>
-        <div class="load-more-wrap">
-          <button id="loadMoreBtn" class="ghost" type="button" hidden>加载更多</button>
-        </div>
-        <p class="footer-note">默认隐藏已拒绝 · 点击任意行查看详情 · 自动刷新间隔 <span id="pollSec">15</span> 秒。</p>
-      </section>
+
+        <!-- 资金流向 -->
+        <section class="panel flows-panel" id="sec-flows">
+          <div class="panel-head">
+            <h2>资金流向明细</h2>
+            <span class="panel-tag">FUND FLOWS</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>类型</th>
+                  <th class="num">金额</th>
+                  <th>对象</th>
+                  <th>合同号</th>
+                  <th>备注</th>
+                </tr>
+              </thead>
+              <tbody id="flowsBody">
+                <tr><td colspan="6" class="empty">加载中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="footer-note">放贷与偿还自动同步自 FIO 合同本金与利息；注资与提取由管理端录入。</p>
+        </section>
+      </main>
     </div>
+  </div>
 
-    <!-- 资金流向 -->
-    <section class="panel flows-panel">
-      <h2>资金流向</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>时间</th>
-              <th>类型</th>
-              <th class="num">金额</th>
-              <th>对象</th>
-              <th>合同号</th>
-              <th>备注</th>
-            </tr>
-          </thead>
-          <tbody id="flowsBody">
-            <tr><td colspan="6" class="empty">加载中…</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="footer-note">放贷/偿还是流入流出本金与利息；注资/提取由管理端录入。</p>
-    </section>
-  </main>
-
+  <!-- 详情弹窗 -->
   <div class="modal-backdrop hidden" id="modal">
     <div class="modal" role="dialog" aria-modal="true">
       <button class="modal-close" id="modalClose" aria-label="关闭">×</button>
@@ -130,6 +217,7 @@
     </div>
   </div>
 
-  <script src="./config.js?v=20261211a"></script>
-  <script src="./app.js?v=20261211a"></script>
-</body></html>
+  <script src="./config.js?v=20261213b"></script>
+  <script src="./app.js?v=20261213b"></script>
+</body>
+</html>
