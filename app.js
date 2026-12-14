@@ -81,6 +81,11 @@
     const bad = top === "DEAD" || top === "CANCELLED" || top === "BREACHED" || top === "DEFAULTED";
     const payoutPending = payout === "PENDING" || payout === "ACTIVE" || payout === "OPEN";
 
+    // 合同已发起、对手方尚未接受（FIO 合同状态 OPEN）→ 已发送
+    if (top === "OPEN" && payout !== "FULFILLED") {
+      return { label: "已发送", cls: "fio" };
+    }
+
     // 银行尚未放款（LOAN_PAYOUT 未完成）
     if (payoutPending || (!done && top === "PENDING")) {
       if (bad) return { label: "已取消", cls: "rejected" };
@@ -213,6 +218,18 @@
     }
   }
 
+  function partyHtml(name) {
+    if (!name) return "—";
+    const list = (window.APP_CONFIG && window.APP_CONFIG.HIGHLIGHT_PARTIES) || [];
+    const key = String(name).trim();
+    for (let i = 0; i < list.length; i++) {
+      if (String(list[i]).trim() === key) {
+        return '<span class="party-highlight" title="特别致谢">' + escapeHtml(name) + "</span>";
+      }
+    }
+    return escapeHtml(name);
+  }
+
   async function loadFundFlows() {
     const body = $("flowsBody");
     try {
@@ -228,7 +245,7 @@
           "<td>" + fmtTime(f.occurred_at) + "</td>" +
           '<td><span class="flow-kind ' + (f.kind || "") + '">' + (KIND[f.kind] || escapeHtml(f.kind)) + "</span></td>" +
           '<td class="num flow-amt ' + (isIn ? "in" : "out") + '">' + (isIn ? "+" : "−") + fmtNum(f.amount) + "</td>" +
-          "<td>" + escapeHtml(f.counterparty || "—") + "</td>" +
+          "<td>" + partyHtml(f.counterparty) + "</td>" +
           '<td class="mono">' + escapeHtml(f.contract_no || "—") + "</td>" +
           "<td>" + escapeHtml(f.note || "") + "</td>" +
           "</tr>";
@@ -271,8 +288,7 @@
     if (!APPLICANT_RE.test(applicant)) { msg.className = "form-msg err"; msg.textContent = "用户名仅允许中英文、数字、空格、下划线、连字符"; return; }
     if (amountStr.length > 8) { msg.className = "form-msg err"; msg.textContent = "申请金额最多 8 位数字"; return; }
     if (!(amount > 0)) { msg.className = "form-msg err"; msg.textContent = "请填写有效金额"; return; }
-    if (periodsStr.length > 3) { msg.className = "form-msg err"; msg.textContent = "期限最多 3 位"; return; }
-    if (!(periods >= 1)) { msg.className = "form-msg err"; msg.textContent = "请填写有效期限（期）"; return; }
+    if ([5, 7, 9, 10].indexOf(periods) === -1) { msg.className = "form-msg err"; msg.textContent = "期限仅支持 5 / 7 / 9 / 10 期"; return; }
     if (purpose.length > 200) { msg.className = "form-msg err"; msg.textContent = "用途说明不能超过 200 个字符"; return; }
 
     const payload = {

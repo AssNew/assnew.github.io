@@ -525,7 +525,21 @@ input, select, textarea {
   transition: border-color 0.12s;
 }
 
-input[type="number"] { font-family: var(--font-mono); }
+input[type="number"] { font-family: var(--font-mono); -moz-appearance: textfield; appearance: textfield; }
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* 资金流向·特定对手方强调（金色胶囊） */
+.party-highlight {
+  display: inline-block;
+  color: #0b0d10;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffd76a, #ffb347);
+  box-shadow: 0 0 10px rgba(255, 200, 80, 0.55);
+}
 input::placeholder, textarea::placeholder { color: var(--dim); }
 input:hover, select:hover, textarea:hover { border-color: var(--line-strong); }
 input:focus, select:focus, textarea:focus { border-color: var(--focus); }

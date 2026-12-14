@@ -4,21 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#030707">
-  <title>KHN 圣猫基金会银行 · PRUN 透明资金终端</title>
+  <title>KHN 圣猫基金会银行</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=20261213b">
+  <link rel="stylesheet" href="./styles.css?v=20261214a">
 </head>
 <body>
   <div class="app-shell">
-    <!-- 左侧 PRUNplanner 风格紧凑导航栏 -->
+    <!-- 左侧 导航栏 -->
     <aside class="sidebar" aria-label="视图导航">
       <div class="sidebar-brand">
         <span class="brand-mark">KHN</span>
         <div class="brand-text">
-          <span class="brand-name">KHN BANK</span>
-          <span class="brand-sub">FIO LEDGER</span>
+          <span class="brand-name">KHN FOUNDATION</span>
+          <span class="brand-sub">KHNF BANK</span>
         </div>
       </div>
 
@@ -51,9 +51,9 @@
       <div class="sidebar-foot">
         <div class="cx-legend">
           <span class="cx-chip cx-ic1">ICA</span>
-          <span class="cx-chip cx-ci1">CIS</span>
+          <!-- <span class="cx-chip cx-ci1">CIS</span>
           <span class="cx-chip cx-ai1">AIC</span>
-          <span class="cx-chip cx-nc1">NCC</span>
+          <span class="cx-chip cx-nc1">NCC</span> !-->
         </div>
         <div class="sidebar-note">Prosperous Universe · FIO</div>
       </div>
@@ -65,7 +65,7 @@
         <div class="topbar-left">
           <h1>KHN 圣猫基金会银行</h1>
           <span class="sep">/</span>
-          <span class="subtitle">公开账本与 FIO 合同同步终端</span>
+          <span class="subtitle">Kosmos Hieros Neko Foundation Bank</span>
         </div>
         <div class="topbar-right">
           <div class="sync-status">
@@ -133,7 +133,12 @@
                 </label>
                 <label>
                   <span>期限（期 · 7天/期）</span>
-                  <input name="periods" type="number" min="1" max="999" step="1" required placeholder="如 4">
+                  <select name="periods" required>
+                    <option value="5">5 期（35 天）</option>
+                    <option value="7">7 期（49 天）</option>
+                    <option value="9">9 期（63 天）</option>
+                    <option value="10">10 期（70 天）</option>
+                  </select>
                 </label>
               </div>
               <label>
@@ -203,7 +208,7 @@
               </tbody>
             </table>
           </div>
-          <p class="footer-note">放贷与偿还自动同步自 FIO 合同本金与利息；注资与提取由管理端录入。</p>
+          <p class="footer-note">你瞅啥？！</p>
         </section>
       </main>
     </div>
@@ -217,7 +222,7 @@
     </div>
   </div>
 
-  <script src="./config.js?v=20261213b"></script>
-  <script src="./app.js?v=20261213b"></script>
+  <script src="./config.js?v=20261214a"></script>
+  <script src="./app.js?v=20261214a"></script>
 </body>
 </html>
