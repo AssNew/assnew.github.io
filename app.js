@@ -255,7 +255,7 @@
   async function loadFundFlows() {
     const body = $("flowsBody");
     try {
-      const rows = await getJSON("/public_fund_flows?select=id,kind,direction,amount,counterparty,contract_no,note,occurred_at&limit=200");
+      const rows = await getJSON("/public_fund_flows?limit=200");
       if (!Array.isArray(rows) || rows.length === 0) {
         body.innerHTML = '<tr><td colspan="6" class="empty">暂无资金流水</td></tr>';
         return;
@@ -263,10 +263,11 @@
       const KIND = { disburse: "放贷", repay: "偿还", inject: "注资", withdraw: "提取" };
       body.innerHTML = rows.map(function (f) {
         const isIn = f.direction === "in";
+        const kind = Object.hasOwn(KIND, f.kind) ? f.kind : "";
         return "<tr>" +
           "<td>" + fmtTime(f.occurred_at) + "</td>" +
-          '<td><span class="flow-kind ' + (f.kind || "") + '">' + (KIND[f.kind] || escapeHtml(f.kind)) + "</span></td>" +
-          '<td class="num flow-amt ' + (isIn ? "in" : "out") + '">' + (isIn ? "+" : "−") + fmtNum(f.amount) + "</td>" +
+          '<td><span class="flow-kind ' + kind + '">' + (kind ? KIND[kind] : escapeHtml(f.kind)) + "</span></td>" +
+          '<td class="num flow-amt ' + (isIn ? "in" : "out") + '">' + (isIn ? "+" : "−") + fmtNum(f.amount) + (f.currency ? " " + escapeHtml(f.currency) : "") + "</td>" +
           "<td>" + partyHtml(f.counterparty) + "</td>" +
           '<td class="mono">' + escapeHtml(f.contract_no || "—") + "</td>" +
           "<td>" + escapeHtml(f.note || "") + "</td>" +
