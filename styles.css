@@ -689,6 +689,9 @@ button.ghost:hover {
 .login-status.on { color: var(--pos); font-weight: 600; }
 #authNotice[hidden] { display: none; }
 #authNotice a { color: var(--link); }
+.login-modal-msg { font-size: 0.9rem; line-height: 1.6; }
+.login-modal-actions { margin-top: 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.login-modal-actions a { color: var(--link); font-size: 0.85rem; }
 .account-page { overflow: auto; padding: 8vh 16px; }
 .account-page .panel { max-width: 430px; margin: auto; }
 .account-body { padding: 24px; overflow-wrap: anywhere; }

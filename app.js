@@ -11,6 +11,8 @@
   let currentBankCurrency = "ICA";
   let acceptingLoans = true;
   let authAccount = null;
+  let loginWin = null;
+  let loginWatch = null;
 
   const H = {
     apikey: KEY,
@@ -96,7 +98,7 @@
     if (cfg.ATLASAIO_LOGIN) {
       const link = $("accountLink");
       if (link) {
-        link.href = logged ? "./account/?v=20261219b" : "./account/?v=20261219b#login";
+        link.href = logged ? "./account/?v=20261219c" : "./account/?v=20261219c#login";
         link.textContent = logged ? "账号设置" : "Atlasaio 登录";
         link.hidden = false;
       }
@@ -106,7 +108,54 @@
       applicant.value = logged ? (authAccount.username || "") : "";
       applicant.placeholder = logged ? "" : "请先登录 Atlasaio";
     }
+    if (authAccount && ((loginWin && !loginWin.closed) || ($("loginModal") && !$("loginModal").classList.contains("hidden")))) {
+      hideLoginModal(true);
+    }
     updateAcceptUI();
+  }
+
+  function hideLoginModal(closePopup) {
+    const m = $("loginModal");
+    if (m) m.classList.add("hidden");
+    if (loginWatch) { clearInterval(loginWatch); loginWatch = null; }
+    if (closePopup !== false && loginWin && !loginWin.closed) {
+      try { loginWin.close(); } catch (e) { /* ignore */ }
+    }
+    loginWin = null;
+  }
+
+  function watchLoginPopup() {
+    if (loginWatch) clearInterval(loginWatch);
+    loginWatch = setInterval(function () {
+      const m = $("loginModal");
+      if (!m || m.classList.contains("hidden")) { clearInterval(loginWatch); loginWatch = null; return; }
+      if (!loginWin || loginWin.closed) {
+        clearInterval(loginWatch); loginWatch = null;
+        if ($("loginModalMsg") && !authAccount) {
+          $("loginModalMsg").textContent = "授权窗口已关闭；如未完成登录，请点「重新打开授权窗口」。";
+        }
+      }
+    }, 800);
+  }
+
+  function openLoginPopup() {
+    if (loginWin && !loginWin.closed) { try { loginWin.focus(); return; } catch (e) { /* ignore */ } }
+    let win = null;
+    try { win = window.open("./account/?v=20261219c#popup-login", "bankAuthPopup", "width=520,height=700"); } catch (e) { win = null; }
+    loginWin = win;
+    if (!win) {
+      if ($("loginModalMsg")) $("loginModalMsg").textContent = "浏览器拦截了授权弹窗，请允许本站弹出窗口后点下方按钮重试，或直接前往账户页登录。";
+      return;
+    }
+    if ($("loginModalMsg")) $("loginModalMsg").textContent = "请在弹出的 Atlasaio 授权窗口中完成登录；完成后本页面会自动更新登录状态。";
+    watchLoginPopup();
+  }
+
+  function openLoginModal() {
+    const m = $("loginModal");
+    if (!m) return;
+    m.classList.remove("hidden");
+    openLoginPopup();
   }
 
   function updateAcceptUI() {
@@ -445,6 +494,28 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") hideDetail(); });
   window.addEventListener("storage", function (e) { if (e.key === TOKEN_KEY) refreshAuth(); });
   window.addEventListener("pageshow", function (e) { if (e.persisted) refreshAuth(); });
+
+  if ($("accountLink")) {
+    $("accountLink").addEventListener("click", function (e) {
+      if (!cfg.ATLASAIO_LOGIN) return;
+      if (authAccount) return;
+      e.preventDefault();
+      openLoginModal();
+    });
+  }
+  if ($("authLoginLink")) {
+    $("authLoginLink").addEventListener("click", function (e) {
+      if (!cfg.ATLASAIO_LOGIN) return;
+      e.preventDefault();
+      openLoginModal();
+    });
+  }
+  if ($("loginModalClose")) $("loginModalClose").addEventListener("click", function () { hideLoginModal(true); });
+  if ($("loginModal")) $("loginModal").addEventListener("click", function (e) { if (e.target === $("loginModal")) hideLoginModal(true); });
+  if ($("loginPopupBtn")) $("loginPopupBtn").addEventListener("click", function () { openLoginPopup(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && $("loginModal") && !$("loginModal").classList.contains("hidden")) hideLoginModal(true);
+  });
 
   refresh();
   setInterval(refresh, POLL);

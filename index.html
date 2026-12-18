@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=20261219b">
+  <link rel="stylesheet" href="./styles.css?v=20261219c">
 </head>
 <body>
   <div class="app-shell">
@@ -147,7 +147,7 @@
                 <span>用途说明</span>
                 <textarea name="purpose" rows="3" maxlength="200" placeholder="≤200 字符，简述贷款用途与还款计划…"></textarea>
               </label>
-              <p id="authNotice" class="form-msg err" hidden>请先 <a href="./account/?v=20261219b#login">使用 Atlasaio 登录</a> 后再提交贷款申请。</p>
+              <p id="authNotice" class="form-msg err" hidden>请先 <a id="authLoginLink" href="./account/?v=20261219c#login">使用 Atlasaio 登录</a> 后再提交贷款申请。</p>
               <button type="submit" id="submitBtn">提交贷款申请</button>
               <p id="formMsg" class="form-msg" role="status"></p>
             </form>
@@ -237,7 +237,20 @@
     </div>
   </div>
 
-  <script src="./config.js?v=20261219b"></script>
-  <script src="./app.js?v=20261219b"></script>
+  <!-- 登录弹窗 -->
+  <div class="modal-backdrop hidden" id="loginModal">
+    <div class="modal login-modal" role="dialog" aria-modal="true">
+      <button class="modal-close" id="loginModalClose" aria-label="关闭">×</button>
+      <h3 class="modal-title">Atlasaio 登录</h3>
+      <p id="loginModalMsg" class="login-modal-msg">正在打开 Atlasaio 授权窗口…</p>
+      <div class="login-modal-actions">
+        <button type="button" id="loginPopupBtn">重新打开授权窗口</button>
+        <a id="loginFallbackLink" href="./account/?v=20261219c#login">前往账户页登录</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="./config.js?v=20261219c"></script>
+  <script src="./app.js?v=20261219c"></script>
 </body>
 </html>

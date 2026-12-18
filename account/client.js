@@ -57,6 +57,10 @@ el('logout').onclick = async () => {
 
 async function load() {
   if (!fragment) return navigate('resume');
+  if (fragment === 'popup-login' && window.APP_CONFIG.ATLASAIO_LOGIN) {
+    sessionStorage.setItem('bank_popup', '1');
+    return navigate('start');
+  }
   if (fragment === 'login' && window.APP_CONFIG.ATLASAIO_LOGIN) return navigate('start');
   if (fragment === 'guest') return guest('请使用 Atlasaio 登录。');
   if (!/^ticket=[\w-]{43}$/.test(fragment)) {
@@ -76,6 +80,11 @@ async function load() {
   el('number').textContent = current.id;
   el('identity').textContent = 'Atlasaio · ' + current.username;
   el('member').hidden = false;
+  if (sessionStorage.getItem('bank_popup') === '1') {
+    sessionStorage.removeItem('bank_popup');
+    try { window.close(); } catch (e) { /* ignore */ }
+    el('message').textContent = '登录成功，请返回主页。';
+  }
 }
 window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload();
