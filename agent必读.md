@@ -5,6 +5,11 @@
 ## 项目一句话
 「KHN 圣猫基金会银行」：公网静态站（GitHub Pages，`D:\g1thup` 根目录）+ Supabase（Postgres/视图/RLS/RPC）+ 本地 Node 管理端（`admin/`，仅 `127.0.0.1`）。核心业务：用户提交贷款申请 → 管理员在本地管理端审批并关联 FIO 游戏合同号 → 定时用 FIO API 同步合同/资金 → 公网透明展示。
 
+## 客户登录
+- GitHub Pages 的 `account/` 调用托管在 Supabase 的 `supabase/functions/bank-auth/`。仅支持 Atlasaio，按稳定用户 ID 自动开户。客户登录与管理员登录、贷款审批相互独立。
+- OAuth 密钥保存在 Edge Functions Secrets，保持 `bank_auth` 私有。修改登录时同步更新 [配置清单](account/配置清单.md) 和受影响页面的资源版本。
+- 仓库根目录的 npm 依赖用于隔离测试。合并前端不会自动迁移数据库或发布函数。
+
 ## 硬约束 / 约定
 - **公网前端**（`index.html` / `app.js` / `config.js` / `styles.css`）只能放 Publishable key，永远不放 Secret key / FIO Token / 管理员口令。
 - **`admin/.env`**（已被 `.gitignore` 忽略）保存敏感项：`SUPABASE_SECRET_KEY`、`FIO_USERNAME/PASSWORD/AUTH_TOKEN`、`ADMIN_PASSWORD`、SMTP 凭据。不要把它提交、不要外传。

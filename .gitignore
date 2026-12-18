@@ -16,3 +16,7 @@ admin/.env
 .DS_Store
 Thumbs.db
 *.local
+
+# Supabase CLI
+supabase/.temp/
+supabase/.branches/

@@ -1,0 +1,4 @@
+project_id = "assnew"
+
+[functions.bank-auth]
+verify_jwt = false

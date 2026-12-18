@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "scripts": {
+    "test": "node --test account/test.mjs"
+  },
+  "devDependencies": {
+    "cookie": "^1.1.1",
+    "oauth4webapi": "^3.8.9",
+    "pg": "^8.23.1",
+    "playwright-core": "^1.66.1"
+  }
+}

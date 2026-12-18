@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "cookie": "npm:cookie@1.1.1",
+    "oauth4webapi": "npm:oauth4webapi@3.8.9",
+    "pg": "npm:pg@8.23.1"
+  }
+}

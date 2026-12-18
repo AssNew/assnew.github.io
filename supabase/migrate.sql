@@ -15,8 +15,6 @@ create index if not exists idx_contract_status_local_id on public.contract_statu
 -- 1b) loan_requests 添加来源 IP + 限流索引
 alter table public.loan_requests add column if not exists client_ip text;
 alter table public.bank_state add column if not exists accepting_loans boolean not null default true;
-alter table public.bank_state add column if not exists account_origin text
-  check (account_origin ~ '^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$');
 create index if not exists idx_loan_requests_ip  on public.loan_requests (client_ip, created_at desc);
 create index if not exists idx_loan_requests_app on public.loan_requests (lower(applicant), created_at desc);
 
@@ -224,7 +222,6 @@ select
   (b.total_capital - c.outstanding + c.interest_earned + f.net) as available,
   c.interest_earned,
   b.accepting_loans,
-  b.account_origin,
   b.updated_at
 from public.bank_state b
 cross join lateral (
@@ -343,6 +340,16 @@ create table if not exists bank_auth.attempts (
   intent text not null check (intent = 'login'),
   expires timestamptz not null default now() + interval '10 minutes'
 );
+-- 页面与云函数跨站。一次性票据只可由发起登录的标签页兑换。
+alter table bank_auth.attempts add column if not exists challenge text;
+create table if not exists bank_auth.receipts (
+  ticket text primary key,
+  session_digest text not null references bank_auth.sessions(digest) on delete cascade,
+  challenge text not null,
+  expires timestamptz not null default now() + interval '60 seconds'
+);
+create index if not exists receipts_expiry on bank_auth.receipts(expires);
+create index if not exists sessions_account on bank_auth.sessions(account_id);
 create index if not exists attempts_expiry on bank_auth.attempts(expires);
 create index if not exists sessions_expiry on bank_auth.sessions(expires);
 create or replace function bank_auth.invalidate_sessions() returns trigger
