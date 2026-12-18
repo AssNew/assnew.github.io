@@ -332,4 +332,58 @@ grant select on public.public_fund_flows to service_role;
 grant execute on function public.submit_loan_request(text, numeric, text, integer, text) to service_role;
 
 -- 提示 PostgREST 重新加载 schema
+-- 客户账户独立于本机管理员，仅由银行按 Supabase Auth UUID 开通。
+create schema if not exists bank_auth;
+revoke all on schema bank_auth from public, anon, authenticated;
+create table if not exists bank_auth.accounts (
+  id uuid primary key references auth.users(id) on delete restrict,
+  enabled boolean not null default true
+);
+create or replace view bank_auth.active_accounts as
+  select a.id from bank_auth.accounts a join auth.users u on u.id = a.id
+  where a.enabled and u.deleted_at is null and (u.banned_until is null or u.banned_until <= now());
+
+create table if not exists bank_auth.identities (
+  account_id uuid not null references bank_auth.accounts(id),
+  issuer text not null check (issuer = 'https://prun.atlasaio.com'),
+  subject text not null check (subject ~ '^[1-9][0-9]{0,19}$'),
+  username text not null
+);
+do $$
+begin
+  if exists (select 1 from bank_auth.identities group by issuer, subject having count(*) > 1)
+     or exists (select 1 from bank_auth.identities group by issuer, account_id having count(*) > 1)
+  then raise exception 'cnprun 绑定重复，请人工核查原记录'; end if;
+end $$;
+create unique index if not exists identity_owner on bank_auth.identities(issuer, subject);
+create unique index if not exists account_identity on bank_auth.identities(issuer, account_id);
+
+create table if not exists bank_auth.sessions (
+  digest text primary key,
+  account_id uuid not null references bank_auth.accounts(id),
+  csrf text not null,
+  expires timestamptz not null default now() + interval '8 hours'
+);
+create table if not exists bank_auth.attempts (
+  state text primary key,
+  proof text not null,
+  verifier text not null,
+  session_digest text references bank_auth.sessions(digest) on delete cascade,
+  intent text not null check (intent in ('login','bind')),
+  check ((intent = 'bind') = (session_digest is not null)),
+  expires timestamptz not null default now() + interval '10 minutes'
+);
+create index if not exists attempts_expiry on bank_auth.attempts(expires);
+create index if not exists sessions_expiry on bank_auth.sessions(expires);
+create or replace function bank_auth.invalidate_sessions() returns trigger
+language plpgsql set search_path = pg_catalog as $$
+begin
+  if not new.enabled then delete from bank_auth.sessions where account_id = new.id; end if;
+  return new;
+end $$;
+drop trigger if exists disable_sessions on bank_auth.accounts;
+create trigger disable_sessions after update of enabled on bank_auth.accounts
+  for each row execute function bank_auth.invalidate_sessions();
+revoke all on all tables in schema bank_auth from public, anon, authenticated;
+
 notify pgrst, 'reload schema';

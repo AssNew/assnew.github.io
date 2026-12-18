@@ -671,6 +671,16 @@ button.ghost:hover {
 .form-msg.ok { color: var(--pos); }
 .form-msg.err { color: var(--neg); }
 
+#accountLink, .account-body a { color: var(--link); font-size: .85rem; }
+.account-page { overflow: auto; padding: 8vh 16px; }
+.account-page .panel { max-width: 430px; margin: auto; }
+.account-body { padding: 24px; overflow-wrap: anywhere; }
+.account-body :is(section, form, label):not([hidden]), .account-body { display: grid; gap: 16px; }
+.account-body h1 { font-size: 1.3rem; color: var(--ink-strong); }
+.account-body p { font-size: .9rem; line-height: 1.6; }
+.account-body #message { color: var(--warn); }
+.account-body #message:empty { display: none; }
+
 /* ---------- 高密度工业表格 ---------- */
 .table-wrap {
   overflow-x: auto;

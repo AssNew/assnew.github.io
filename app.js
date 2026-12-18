@@ -290,6 +290,10 @@
   }
 
   // ---- 提交表单 ----
+  if (window.APP_CONFIG?.ACCOUNT_URL) {
+    $("accountLink").href = window.APP_CONFIG.ACCOUNT_URL;
+    $("accountLink").hidden = false;
+  }
   $("loanForm").addEventListener("submit", async function (e) {
     e.preventDefault();
     const form = e.target;
