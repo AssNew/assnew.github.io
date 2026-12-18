@@ -7,6 +7,7 @@
   const POLL = cfg.POLL_INTERVAL_MS || 15000;
 
   let currentBankCurrency = "ICA";
+  let acceptingLoans = true;
 
   const H = {
     apikey: KEY,
@@ -47,11 +48,32 @@
     return text ? JSON.parse(text) : null;
   }
 
+  function updateAcceptUI() {
+    const panel = $("sec-apply");
+    if (panel) panel.classList.toggle("locked", !acceptingLoans);
+    const btn = $("submitBtn");
+    if (!btn) return;
+    if (acceptingLoans) {
+      btn.disabled = false;
+      btn.textContent = "提交贷款申请";
+    } else {
+      btn.disabled = true;
+      btn.textContent = "暂时停止贷款申请";
+    }
+  }
+
   async function loadBank() {
-    const rows = await getJSON("/public_bank?select=currency,outstanding,available,interest_earned,updated_at");
+    let rows;
+    try {
+      rows = await getJSON("/public_bank?select=currency,outstanding,available,interest_earned,accepting_loans,updated_at");
+    } catch (e) {
+      rows = await getJSON("/public_bank?select=currency,outstanding,available,interest_earned,updated_at");
+    }
     const b = Array.isArray(rows) ? rows[0] : rows;
     if (!b) return;
     currentBankCurrency = b.currency || currentBankCurrency;
+    acceptingLoans = (b.accepting_loans !== false);
+    updateAcceptUI();
     $("outstanding").textContent = fmtNum(b.outstanding);
     $("available").textContent = fmtNum(b.available);
     $("interestEarned").textContent = fmtNum(b.interest_earned);
@@ -274,6 +296,7 @@
     const btn = $("submitBtn");
     msg.className = "form-msg";
     msg.textContent = "";
+    if (!acceptingLoans) { msg.className = "form-msg err"; msg.textContent = "暂时停止贷款申请"; return; }
 
     const applicant = form.applicant.value.trim();
     const amountStr = String(form.amount.value).trim();
@@ -329,7 +352,7 @@
       msg.className = "form-msg err";
       msg.textContent = "提交失败：" + err.message;
     } finally {
-      btn.disabled = false;
+      updateAcceptUI();
     }
   });
 

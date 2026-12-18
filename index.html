@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=20261214a">
+  <link rel="stylesheet" href="./styles.css?v=20261215a">
 </head>
 <body>
   <div class="app-shell">
@@ -123,7 +123,7 @@
             </div>
             <form id="loanForm" autocomplete="off">
               <label>
-                <span>用户名 / 公司名</span>
+                <span>用户名</span>
                 <input name="applicant" required maxlength="20" placeholder="≤20 字符，例如 MioandMeow">
               </label>
               <div class="row">
@@ -148,6 +148,18 @@
               <button type="submit" id="submitBtn">提交贷款申请</button>
               <p id="formMsg" class="form-msg" role="status"></p>
             </form>
+            <div class="loan-lock" id="loanLock" role="status" aria-live="polite">
+              <div class="loan-lock-inner">
+                <svg class="loan-lock-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4.5" y="10.5" width="15" height="10" rx="2.2"></rect>
+                  <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path>
+                  <circle cx="12" cy="15.2" r="1.4"></circle>
+                  <path d="M12 16.4v2.1"></path>
+                </svg>
+                <div class="loan-lock-title">暂时停止贷款申请</div>
+                <div class="loan-lock-sub">LOANS TEMPORARILY SUSPENDED</div>
+              </div>
+            </div>
           </section>
 
           <section class="panel panel-wide" id="sec-loans">
@@ -222,7 +234,7 @@
     </div>
   </div>
 
-  <script src="./config.js?v=20261214a"></script>
-  <script src="./app.js?v=20261214a"></script>
+  <script src="./config.js?v=20261215a"></script>
+  <script src="./app.js?v=20261215a"></script>
 </body>
 </html>

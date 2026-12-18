@@ -49,6 +49,7 @@ create table if not exists public.bank_state (
   id            integer primary key default 1 check (id = 1),
   currency      text          not null default 'CIS',
   total_capital numeric(20,2) not null default 0,        -- 总资金（管理员手填）
+  accepting_loans boolean     not null default true,     -- 是否接受前端贷款申请
   fio_liquid    numeric(20,2),                           -- 从 FIO API 拉到的流动资金（可选）
   last_fio_sync timestamptz,
   updated_at    timestamptz   not null default now()
@@ -137,6 +138,11 @@ declare
   v_gbucket timestamptz;
   v_n int;
 begin
+  -- 全局开关：暂停申请时直接拒绝
+  if not coalesce((select accepting_loans from public.bank_state where id = 1), true) then
+    raise exception '暂时停止贷款申请';
+  end if;
+
   -- 申请人：去空白 + 非空 + 长度 + 正则
   p_applicant := btrim(coalesce(p_applicant, ''));
   if length(p_applicant) = 0 then
@@ -256,6 +262,7 @@ select
   c.outstanding,
   (b.total_capital - c.outstanding + c.interest_earned + coalesce(f.inject, 0) - coalesce(f.withdraw, 0)) as available,
   c.interest_earned,
+  b.accepting_loans,
   b.updated_at
 from public.bank_state b
 cross join (

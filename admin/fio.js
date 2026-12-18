@@ -46,16 +46,15 @@ function normalizeLoan(c) {
   for (const x of insts) {
     if (String(x.Status || "").toUpperCase() === "FULFILLED") {
       installmentsPaid += 1;
-      const pr = Number(x.RepaymentAmount) || 0;
-      const it = Number(x.InterestAmount) || 0;
-      const tot = Number(x.TotalAmount);
+      const pr = Math.round(Number(x.RepaymentAmount) || 0);
+      const it = Math.round(Number(x.InterestAmount) || 0);
       repaidPrincipal += pr;
       repaidInterest += it;
       repaymentsDone.push({
         condition_id: x.ConditionId || "idx" + (x.ConditionIndex != null ? x.ConditionIndex : repaymentsDone.length),
         principal: pr,
         interest: it,
-        total: isFinite(tot) && tot > 0 ? tot : pr + it
+        total: pr + it
       });
     }
   }

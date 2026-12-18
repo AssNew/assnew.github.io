@@ -57,6 +57,100 @@ function log(msg) {
   console.log(line);
 }
 
+// ---------- 新申请邮件通知（SMTP，本地） ----------
+const mailCfg = {
+  enabled: String(process.env.EMAIL_ENABLED || "").toLowerCase() === "true",
+  to: process.env.EMAIL_TO || "",
+  from: process.env.EMAIL_FROM || process.env.SMTP_USER || "",
+  host: process.env.SMTP_HOST || "",
+  port: Number(process.env.SMTP_PORT || 465),
+  secure: String(process.env.SMTP_SECURE || "true").toLowerCase() !== "false",
+  user: process.env.SMTP_USER || "",
+  pass: process.env.SMTP_PASS || "",
+  pollSec: Math.max(10, Number(process.env.EMAIL_POLL_SECONDS || 30))
+};
+let nodemailer = null;
+try { nodemailer = require("nodemailer"); } catch (e) { nodemailer = null; }
+let mailer = null;
+function ensureMailer() {
+  if (!mailer && mailCfg.enabled && nodemailer && mailCfg.host && mailCfg.user && mailCfg.pass && mailCfg.to) {
+    mailer = nodemailer.createTransport({
+      host: mailCfg.host, port: mailCfg.port, secure: mailCfg.secure,
+      auth: { user: mailCfg.user, pass: mailCfg.pass }
+    });
+  }
+  return mailer;
+}
+function termText(td) {
+  if (td == null || td === "") return "—";
+  const d = Number(td);
+  if (!isFinite(d)) return "—";
+  return (d % 7 === 0) ? (d / 7) + " 期（" + d + " 天）" : d + " 天";
+}
+function fmtTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " +
+    p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+}
+async function notifyNewRequest(r) {
+  const m = ensureMailer();
+  if (!m) return false;
+  const text = [
+    "新申请 #" + r.id,
+    "申请人: " + (r.applicant || ""),
+    "金额: " + r.amount + " " + (r.currency || ""),
+    "期限: " + termText(r.term_days),
+    "用途: " + (r.purpose || "—"),
+    "时间: " + fmtTime(r.created_at)
+  ].join("\n");
+  await m.sendMail({
+    from: mailCfg.from,
+    to: mailCfg.to,
+    subject: "[KHN] 新贷款申请 #" + r.id + " - " + (r.applicant || ""),
+    text
+  });
+  log("已发送新申请邮件 #" + r.id);
+  return true;
+}
+let lastEmailId = null;
+async function initEmailLastId() {
+  try {
+    const rows = await sb.get("/loan_requests?select=id&order=id.desc&limit=1");
+    lastEmailId = rows && rows[0] ? Number(rows[0].id) : 0;
+  } catch (e) {
+    lastEmailId = 0;
+  }
+}
+async function emailTick() {
+  if (!mailCfg.enabled || lastEmailId == null) return;
+  try {
+    const rows = await sb.get("/loan_requests?select=id,applicant,amount,currency,term_days,purpose,created_at&id=gt." + lastEmailId + "&order=id.asc&limit=20");
+    for (const r of (rows || [])) {
+      try { await notifyNewRequest(r); } catch (e) { log("发送邮件失败 #" + r.id + "：" + e.message); }
+      lastEmailId = Math.max(lastEmailId, Number(r.id));
+    }
+  } catch (e) {
+    log("检查新申请失败：" + e.message);
+  }
+}
+if (mailCfg.enabled) {
+  if (!nodemailer) {
+    log("邮件通知已开启，但缺少 nodemailer：请在 admin 目录执行 npm install");
+  } else if (!mailCfg.host || !mailCfg.user || !mailCfg.pass || !mailCfg.to) {
+    log("邮件通知已开启，但 SMTP 配置不完整（HOST/USER/PASS/TO）");
+  } else {
+    initEmailLastId().then(() => {
+      log("邮件通知已启动：每 " + mailCfg.pollSec + " 秒检查新申请");
+      setInterval(emailTick, mailCfg.pollSec * 1000);
+    });
+  }
+} else {
+  log("邮件通知未启用（EMAIL_ENABLED != true）");
+}
+
 // ---------- FIO 同步 ----------
 let syncing = false;
 async function syncNow() {
@@ -127,9 +221,12 @@ async function syncNow() {
 
     // 仅对「已记录在案(已关联到申请)」的合同生成流水，并清理未关联合同的历史自动流水
     let linkedIds = null;
+    let linkedApplicant = {};
     try {
-      const lr = await sb.get("/loan_requests?select=contract_id&contract_id=not.is.null");
-      linkedIds = (lr || []).map((x) => x.contract_id).filter(Boolean);
+      const lr = await sb.get("/loan_requests?select=contract_id,applicant&contract_id=not.is.null");
+      linkedApplicant = {};
+      for (const x of (lr || [])) { if (x.contract_id) linkedApplicant[x.contract_id] = x.applicant || null; }
+      linkedIds = Object.keys(linkedApplicant);
     } catch (e) {
       log("读取已关联合同失败，本轮跳过流水：" + e.message);
     }
@@ -148,7 +245,7 @@ async function syncNow() {
               direction: "out",
               amount: n.amount || 0,
               principal_part: n.amount || 0,
-              counterparty: n.partner,
+              counterparty: linkedApplicant[n.contract_id] || n.partner,
               contract_no: n.local_id,
               contract_id: n.contract_id,
               occurred_at: n.payout_time || nowIso
@@ -161,7 +258,7 @@ async function syncNow() {
               direction: "in",
               amount: rd.total || 0,
               principal_part: rd.principal || 0,
-              counterparty: n.partner,
+              counterparty: linkedApplicant[n.contract_id] || n.partner,
               contract_no: n.local_id,
               contract_id: n.contract_id,
               note: rd.interest ? "含利息 " + rd.interest : null
@@ -318,17 +415,23 @@ async function handleApi(req, res, url) {
   if (p === "/api/link" && method === "POST") {
     const b = await readBody(req);
     const id = Number(b.id);
-    let contractId = String(b.contract_id || "").trim();
-    if (!id || !contractId) return json(res, 400, { ok: false, error: "缺少 id 或合同号" });
+    const input = String(b.contract_id || "").trim();
+    if (!id || !input) return json(res, 400, { ok: false, error: "缺少 id 或合同号" });
 
-    // 允许用短合同号(ContractLocalId)或完整合同号关联，统一解析成完整合同号
-    const enc = encodeURIComponent(contractId);
+    // 必须命中「已同步进库」的合同（短号或长号均可）；找不到就拒绝，绝不新建
+    const enc = encodeURIComponent(input);
     const found = await sb.get(
-      "/contract_status?select=contract_id,local_id&or=(contract_id.eq." + enc + ",local_id.eq." + enc + ")"
+      "/contract_status?select=contract_id,local_id,request_id&or=(contract_id.eq." + enc + ",local_id.eq." + enc + ")"
     );
-    if (found && found.length) contractId = found[0].contract_id;
+    if (!found || !found.length) {
+      return json(res, 404, { ok: false, error: "找不到该合同号（未同步或不存在），已拒绝关联" });
+    }
+    const row = found[0];
+    const contractId = row.contract_id; // 自动用长合同号 xxx-USERNAME
 
-    // 一个合同号只能关联一个申请
+    if (row.request_id != null && Number(row.request_id) !== id) {
+      return json(res, 409, { ok: false, error: "该合同已关联到申请 #" + row.request_id });
+    }
     const dup = await sb.get("/loan_requests?select=id&contract_id=eq." + encodeURIComponent(contractId) + "&id=neq." + id);
     if (dup && dup.length) return json(res, 409, { ok: false, error: "该合同号已关联到申请 #" + dup[0].id });
 
@@ -338,11 +441,12 @@ async function handleApi(req, res, url) {
       admin_note: b.note ? String(b.note).slice(0, 500) : null,
       decided_at: new Date().toISOString()
     });
-    await sb.upsert("contract_status", [{ contract_id: contractId, request_id: id }], "contract_id");
+    // 合同已存在，仅更新其 request_id，不新建合同
+    await sb.patch("contract_status", "contract_id=eq." + encodeURIComponent(contractId), { request_id: id });
     log("关联合同 " + contractId + " -> 申请 #" + id);
     // 关联后立即触发一次同步，让该合同的流水尽快出现
     syncNow().catch((e) => log("关联后同步失败：" + e.message));
-    return json(res, 200, { ok: true });
+    return json(res, 200, { ok: true, contract_id: contractId });
   }
 
   if (p === "/api/announcements" && method === "POST") {
@@ -411,6 +515,14 @@ async function handleApi(req, res, url) {
     await sb.del("fund_flows", "id=eq." + Number(b.id));
     log("删除资金流水 #" + b.id);
     return json(res, 200, { ok: true });
+  }
+
+  if (p === "/api/accepting" && method === "POST") {
+    const b = await readBody(req);
+    const accepting = !!b.accepting;
+    await sb.patch("bank_state", "id=eq.1", { accepting_loans: accepting });
+    log("贷款申请开关 -> " + (accepting ? "开放" : "停止"));
+    return json(res, 200, { ok: true, accepting });
   }
 
   if (p === "/api/sync" && method === "POST") {

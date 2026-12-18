@@ -14,6 +14,7 @@ create index if not exists idx_contract_status_local_id on public.contract_statu
 
 -- 1b) loan_requests 添加来源 IP + 限流索引
 alter table public.loan_requests add column if not exists client_ip text;
+alter table public.bank_state add column if not exists accepting_loans boolean not null default true;
 create index if not exists idx_loan_requests_ip  on public.loan_requests (client_ip, created_at desc);
 create index if not exists idx_loan_requests_app on public.loan_requests (lower(applicant), created_at desc);
 
@@ -92,6 +93,10 @@ declare
   v_gbucket timestamptz;
   v_n int;
 begin
+  if not coalesce((select accepting_loans from public.bank_state where id = 1), true) then
+    raise exception '暂时停止贷款申请';
+  end if;
+
   p_applicant := btrim(coalesce(p_applicant, ''));
   if length(p_applicant) = 0 then raise exception '用户名不能为空'; end if;
   if length(p_applicant) > 20 then raise exception '用户名不能超过20个字符'; end if;
@@ -196,6 +201,7 @@ select
   c.outstanding,
   (b.total_capital - c.outstanding + c.interest_earned + coalesce(f.inject, 0) - coalesce(f.withdraw, 0)) as available,
   c.interest_earned,
+  b.accepting_loans,
   b.updated_at
 from public.bank_state b
 cross join (

@@ -155,6 +155,16 @@ pre.logs{
 }
 .toast.show{opacity:1;transform:translateY(0)}
 .toast.bad{border-color:var(--neg);color:var(--neg)}
+.adm-modal-backdrop{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.72);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px}
+.adm-modal-backdrop.hidden{display:none!important}
+.adm-modal{position:relative;width:min(560px,100%);max-height:85vh;overflow:auto;background:#0e0f12;border:1px solid var(--line);border-radius:10px;padding:22px;box-shadow:0 0 30px #000}
+.adm-modal-close{position:absolute;top:10px;right:12px;width:32px;height:32px;border-radius:6px;background:transparent;color:var(--muted);font-size:1.4rem;line-height:1;padding:0;border:none;cursor:pointer}
+.adm-modal-close:hover{color:var(--ink)}
+.adm-modal-title{font-size:1.05rem;margin-bottom:14px}
+.adm-detail{display:grid;grid-template-columns:120px 1fr;gap:10px 16px}
+.adm-detail dt{color:var(--muted);font-size:.82rem}
+.adm-detail dd{margin:0;font-size:.88rem;word-break:break-word}
+tr.row-click{cursor:pointer}
 </style>
 </head>
 <body>
@@ -182,6 +192,7 @@ pre.logs{
       </div>
       <div class="actions">
         <span class="pill" id="fioPill">FIO…</span>
+        <button class="ghost" id="acceptToggle">停止贷款申请</button>
         <button class="ghost" id="syncBtn">立即同步</button>
         <button class="ghost" id="logoutBtn">退出</button>
       </div>
@@ -281,8 +292,22 @@ pre.logs{
       <h2>全部申请记录</h2>
       <div class="tablewrap">
         <table>
-          <thead><tr><th>#</th><th>时间</th><th>申请人</th><th class="num">金额</th><th>用途</th><th>状态</th><th>合同号</th><th>FIO 合同状态</th></tr></thead>
-          <tbody id="allBody"><tr><td colspan="8" class="empty">暂无</td></tr></tbody>
+          <thead><tr><th>#</th><th>时间</th><th>申请人</th><th class="num">金额</th><th>状态</th><th>合同号</th></tr></thead>
+          <tbody id="allBody"><tr><td colspan="6" class="empty">暂无</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>用户借贷统计</h2>
+      <div style="display:flex;gap:10px;align-items:center;margin:-4px 0 12px">
+        <input id="userSearch" placeholder="搜索用户名…" style="max-width:260px">
+        <span id="userCount" class="muted" style="font-size:.78rem"></span>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>用户名</th><th class="num">借贷总额</th><th class="num">申请总额</th><th class="num">申请笔数</th><th class="num">已批准</th></tr></thead>
+          <tbody id="userStatsBody"><tr><td colspan="5" class="empty">暂无</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -296,6 +321,13 @@ pre.logs{
 
 <div class="toast" id="toast"></div>
 
+<div class="adm-modal-backdrop hidden" id="admModal">
+  <div class="adm-modal">
+    <button class="adm-modal-close" id="admModalClose" aria-label="关闭">×</button>
+    <div id="admModalBody"></div>
+  </div>
+</div>
+
 <script>
 (function(){
   "use strict";
@@ -303,6 +335,10 @@ pre.logs{
   let token = sessionStorage.getItem("fio_admin_token") || "";
   let timer = null;
   let annData = [];
+  let reqsCache = [];
+  let cByCidCache = {};
+  let userAgg = [];
+  let acceptingNow = true;
   let toastTimer = null;
 
   function toast(msg, bad){
@@ -367,11 +403,28 @@ pre.logs{
     }catch(e){}
   }
 
+  // 用户借贷统计渲染（当前以 applicant 用户名聚合；接入用户系统后可改按 user_id 聚合）
+  function renderUserStats(){
+    const q = (($("userSearch") && $("userSearch").value) || "").trim().toLowerCase();
+    const rows = userAgg.filter(u => !q || u.user.toLowerCase().indexOf(q) !== -1);
+    if($("userCount")) $("userCount").textContent = "共 " + userAgg.length + " 位用户" + (q ? "，匹配 " + rows.length : "");
+    $("userStatsBody").innerHTML = rows.length ? rows.map(u=>`
+      <tr>
+        <td>${esc(u.user)}</td>
+        <td class="num">${fmt(u.approvedAmt)}</td>
+        <td class="num">${fmt(u.total)}</td>
+        <td class="num">${u.count}</td>
+        <td class="num">${u.approved}</td>
+      </tr>`).join("") : '<tr><td colspan="5" class="empty">暂无匹配用户</td></tr>';
+  }
+
   function render(s){
     const b = s.bank || {};
     const reqs = s.requests || [];
     const contracts = s.contracts || [];
     const cur = b.currency || s.config.currency || "CIS";
+    acceptingNow = b.accepting_loans !== false;
+    if($("acceptToggle")) $("acceptToggle").textContent = acceptingNow ? "停止贷款申请" : "恢复贷款申请";
 
     const pill = $("fioPill");
     if(s.config.fioConfigured){ pill.textContent = "FIO ONLINE"; pill.className="pill on"; }
@@ -389,6 +442,8 @@ pre.logs{
 
     const cByCid = {};
     for(const c of contracts) cByCid[c.contract_id] = c;
+    reqsCache = reqs;
+    cByCidCache = cByCid;
 
     // 保留输入框草稿与焦点，防止 10 秒轮询清空正在输入的合同号
     const draftMap = {};
@@ -441,17 +496,29 @@ pre.logs{
 
     $("allBody").innerHTML = reqs.length ? reqs.map(r=>{
       const c = r.contract_id ? cByCid[r.contract_id] : null;
-      return `<tr>
+      const shortNo = c && c.local_id ? c.local_id : (r.contract_id || "—");
+      return `<tr class="row-click" data-req-id="${r.id}" tabindex="0">
         <td class="mono">#${r.id}</td>
         <td>${fmtTime(r.created_at)}</td>
         <td>${esc(r.applicant)}</td>
         <td class="num">${fmt(r.amount)} ${esc(r.currency)}</td>
-        <td>${esc(r.purpose||"—")}</td>
         <td>${badge(r.status)}</td>
-        <td class="mono" style="color:var(--link)">${r.contract_id?esc(r.contract_id):"—"}</td>
-        <td>${c&&c.fio_status?'<span class="badge approved">'+esc(c.fio_status)+'</span>':"—"}</td>
+        <td class="mono" style="color:var(--link)" title="${esc(r.contract_id||"")}">${esc(shortNo)}</td>
       </tr>`;
-    }).join("") : '<tr><td colspan="8" class="empty">暂无</td></tr>';
+    }).join("") : '<tr><td colspan="6" class="empty">暂无</td></tr>';
+
+    // 按用户名聚合借贷（接口点位：未来用户系统可用 r.user_id 作为 key）
+    const byUser = {};
+    for(const r of reqs){
+      const key = (r.applicant || "").trim();
+      if(!key) continue;
+      const u = byUser[key] || (byUser[key] = { user: key, approved: 0, approvedAmt: 0, total: 0, count: 0 });
+      const amt = Number(r.amount) || 0;
+      u.count += 1; u.total += amt;
+      if(r.status === "approved"){ u.approved += 1; u.approvedAmt += amt; }
+    }
+    userAgg = Object.keys(byUser).map(k => byUser[k]).sort((a, b) => (b.approvedAmt - a.approvedAmt) || (b.total - a.total));
+    renderUserStats();
 
     annData = s.announcements || [];
     $("annAdminBody").innerHTML = annData.length ? annData.map(a=>`
@@ -487,6 +554,39 @@ pre.logs{
 
     $("logs").textContent = (s.logs||[]).join("\n");
   }
+
+  function showReqDetail(id){
+    const r = reqsCache.find(x=>String(x.id)===String(id));
+    if(!r) return;
+    const c = r.contract_id ? cByCidCache[r.contract_id] : null;
+    const term = (r.term_days!=null && r.term_days!=="")
+      ? ((Number(r.term_days)%7===0) ? (Number(r.term_days)/7)+" 期（"+r.term_days+" 天）" : r.term_days+" 天")
+      : "—";
+    const STATUS = {pending:"待审核",approved:"已批准",rejected:"已拒绝"};
+    const items = [
+      ["申请编号", "#"+r.id],
+      ["提交时间", fmtTime(r.created_at)],
+      ["申请人", r.applicant || "—"],
+      ["金额", fmt(r.amount)+" "+(r.currency||"")],
+      ["用途说明", r.purpose || "—"],
+      ["期限", term],
+      ["状态", STATUS[(r.status||"").toLowerCase()] || r.status || "—"],
+      ["合同号(短)", c && c.local_id ? c.local_id : "—"],
+      ["合同号(完整)", r.contract_id || "—"],
+      ["FIO 合同状态", c && c.fio_status ? c.fio_status : "—"],
+      ["放款状态", c && c.payout_status ? c.payout_status : "—"],
+      ["分期", (c && c.installments_total!=null) ? ((c.installments_paid||0)+" / "+c.installments_total+" 期") : "—"],
+      ["已还本金", (c && c.repaid_principal!=null) ? fmt(c.repaid_principal)+" "+(c.currency||"") : "—"],
+      ["已付利息", (c && c.repaid_interest!=null) ? fmt(c.repaid_interest)+" "+(c.currency||"") : "—"],
+      ["到期时间", c && c.date_due ? fmtTime(c.date_due) : "—"],
+      ["审批时间", r.decided_at ? fmtTime(r.decided_at) : "—"],
+      ["备注 / 拒绝理由", r.admin_note || "—"]
+    ];
+    $("admModalBody").innerHTML = '<h3 class="adm-modal-title">申请详情 #'+esc(String(r.id))+'</h3><dl class="adm-detail">' +
+      items.map(x=>'<dt>'+esc(x[0])+'</dt><dd>'+esc(String(x[1]))+'</dd>').join("") + '</dl>';
+    $("admModal").classList.remove("hidden");
+  }
+  function hideReqDetail(){ const m=$("admModal"); if(m) m.classList.add("hidden"); }
 
   document.addEventListener("click", async function(e){
     const btn = e.target.closest("button");
@@ -570,7 +670,27 @@ pre.logs{
   };
 
   $("loginBtn").onclick = doLogin;
+  document.addEventListener("click", function(e){
+    const row = e.target.closest("#allBody tr[data-req-id]");
+    if(row){ showReqDetail(row.getAttribute("data-req-id")); return; }
+    if(e.target.id === "admModal" || e.target.closest("#admModalClose")){ hideReqDetail(); }
+  });
+  document.addEventListener("keydown", function(e){ if(e.key==="Escape") hideReqDetail(); });
+  $("allBody").addEventListener("keydown", function(e){
+    if(e.key!=="Enter" && e.key!==" ") return;
+    const row = e.target.closest("tr[data-req-id]"); if(!row) return;
+    e.preventDefault(); showReqDetail(row.getAttribute("data-req-id"));
+  });
+
+  $("userSearch").addEventListener("input", renderUserStats);
+
   $("pw").addEventListener("keydown", e=>{ if(e.key==="Enter") doLogin(); });
+  $("acceptToggle").onclick = async function(){
+    const target = !acceptingNow;
+    try{ await api("/api/accepting","POST",{accepting:target}); toast(target?"已恢复贷款申请":"已停止贷款申请"); loadState(); }
+    catch(e){ toast(e.message,true); }
+  };
+
   $("logoutBtn").onclick = doLogout;
 
   $("saveBank").onclick = async function(){

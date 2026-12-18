@@ -540,6 +540,79 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   background: linear-gradient(135deg, #ffd76a, #ffb347);
   box-shadow: 0 0 10px rgba(255, 200, 80, 0.55);
 }
+
+/* 暂停贷款申请 · 封锁效果 */
+#sec-apply { position: relative; }
+#sec-apply.locked {
+  border-color: rgba(255, 90, 54, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 90, 54, 0.30) inset, 0 0 30px rgba(255, 90, 54, 0.22);
+}
+#sec-apply.locked #loanForm {
+  filter: grayscale(1) blur(2px);
+  opacity: 0.2;
+  pointer-events: none;
+  user-select: none;
+}
+.loan-lock { display: none; }
+#sec-apply.locked .loan-lock {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, rgba(10, 10, 12, 0.80), rgba(6, 6, 8, 0.94));
+}
+.loan-lock::before,
+.loan-lock::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  height: 10px;
+  background: repeating-linear-gradient(45deg, #ffb020 0 10px, #17171b 10px 20px);
+  opacity: 0.85;
+}
+.loan-lock::before { top: 0; }
+.loan-lock::after { bottom: 0; }
+.loan-lock-inner { text-align: center; padding: 18px 20px; }
+.loan-lock-icon {
+  width: 64px; height: 64px;
+  fill: none;
+  stroke: #ff5a36;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 10px rgba(255, 90, 54, 0.7));
+  animation: loanLockPulse 1.8s ease-in-out infinite;
+}
+.loan-lock-title {
+  margin-top: 10px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #ff6a44;
+  text-shadow: 0 0 12px rgba(255, 90, 54, 0.55);
+  animation: loanLockFlicker 3s steps(1) infinite;
+}
+.loan-lock-sub {
+  margin-top: 6px;
+  font-size: 0.7rem;
+  letter-spacing: 2px;
+  color: rgba(255, 255, 255, 0.55);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+@keyframes loanLockPulse {
+  0%, 100% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+@keyframes loanLockFlicker {
+  0%, 94%, 100% { opacity: 1; }
+  95% { opacity: 0.55; }
+  96% { opacity: 1; }
+  97% { opacity: 0.5; }
+  98% { opacity: 1; }
+}
 input::placeholder, textarea::placeholder { color: var(--dim); }
 input:hover, select:hover, textarea:hover { border-color: var(--line-strong); }
 input:focus, select:focus, textarea:focus { border-color: var(--focus); }
