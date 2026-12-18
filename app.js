@@ -67,7 +67,7 @@
     if (cfg.ACCOUNT_URL) return;
     if (origin && /^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?$/.test(origin) && URL.canParse(origin)) {
       link.href = origin + "/account";
-      link.textContent = "客户账户";
+      link.textContent = "Atlasaio 登录";
       link.hidden = false;
     } else {
       link.hidden = true;
@@ -315,7 +315,7 @@
         }
       });
     } else {
-      accountLink.textContent = "客户账户";
+      accountLink.textContent = "Atlasaio 登录";
     }
   }
 

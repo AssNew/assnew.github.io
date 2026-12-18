@@ -14,22 +14,16 @@
       <p id="message" role="status">正在检查登录状态…</p>
       <section id="guest" hidden>
         <h1>客户登录</h1>
-        <button type="button" id="community" hidden>使用 cnprun 登录</button>
-        <p id="hint" hidden>首次使用请先登录已有银行账户，再绑定 cnprun。</p>
-        <form id="password" method="post" action="/api/session/password">
-          <label>银行账户邮箱<input type="email" name="email" autocomplete="username" required></label>
-          <label>银行账户密码<input type="password" name="password" autocomplete="current-password" required></label>
-          <button>登录银行账户</button>
-        </form>
+        <p>仅限银行已核准的 Atlasaio 账户。</p>
+        <button type="button" id="community" hidden>使用 Atlasaio 登录</button>
       </section>
       <section id="member" hidden>
         <h1>账号设置</h1>
         <p>银行账户编号<br><code id="number"></code></p>
         <p id="identity"></p>
-        <button type="button" id="bind" hidden>绑定 cnprun</button>
         <button type="button" class="ghost" id="logout">退出登录</button>
       </section>
-      <a href="/">返回银行公示页</a>
+      <a href="https://assnew.github.io/">返回银行公示页</a>
     </div>
   </main>
 </body>

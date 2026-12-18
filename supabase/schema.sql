@@ -335,15 +335,26 @@ grant select on public.public_fund_flows to service_role;
 grant execute on function public.submit_loan_request(text, numeric, text, integer, text) to service_role;
 
 -- 提示 PostgREST 重新加载 schema
--- 客户账户独立于本机管理员，仅由银行按 Supabase Auth UUID 开通。
+-- 客户账户独立于本机管理员，仅由银行管理员核准 Atlasaio 用户 ID。
 create schema if not exists bank_auth;
 revoke all on schema bank_auth from public, anon, authenticated;
 create table if not exists bank_auth.accounts (
-  id uuid primary key references auth.users(id) on delete restrict,
+  id uuid primary key default gen_random_uuid(),
   enabled boolean not null default true
 );
+-- 旧版账户保留原 UUID 和停用检查。新账户由管理员创建，无需邮箱。
+alter table bank_auth.accounts add column if not exists legacy_user_id uuid references auth.users(id) on delete restrict;
+do $$
+begin
+  if exists (select 1 from pg_constraint where conrelid='bank_auth.accounts'::regclass
+             and conname='accounts_id_fkey') then
+    update bank_auth.accounts set legacy_user_id=id;
+    alter table bank_auth.accounts drop constraint accounts_id_fkey;
+    alter table bank_auth.accounts alter column id set default gen_random_uuid();
+  end if;
+end $$;
 create or replace view bank_auth.active_accounts as
-  select a.id from bank_auth.accounts a join auth.users u on u.id = a.id
+  select a.id from bank_auth.accounts a left join auth.users u on u.id = a.legacy_user_id
   where a.enabled and u.deleted_at is null and (u.banned_until is null or u.banned_until <= now());
 
 create table if not exists bank_auth.identities (
@@ -352,11 +363,13 @@ create table if not exists bank_auth.identities (
   subject text not null check (subject ~ '^[1-9][0-9]{0,19}$'),
   username text not null
 );
+-- 旧版自助绑定需经管理员重新核准。
+alter table bank_auth.identities add column if not exists approved boolean not null default false;
 do $$
 begin
   if exists (select 1 from bank_auth.identities group by issuer, subject having count(*) > 1)
      or exists (select 1 from bank_auth.identities group by issuer, account_id having count(*) > 1)
-  then raise exception 'cnprun 绑定重复，请人工核查原记录'; end if;
+  then raise exception 'Atlasaio 绑定重复，请人工核查原记录'; end if;
 end $$;
 create unique index if not exists identity_owner on bank_auth.identities(issuer, subject);
 create unique index if not exists account_identity on bank_auth.identities(issuer, account_id);
@@ -367,13 +380,13 @@ create table if not exists bank_auth.sessions (
   csrf text not null,
   expires timestamptz not null default now() + interval '8 hours'
 );
+-- 旧会话没有经过 Atlasaio 独立验证，不能用于新版登录。
+alter table bank_auth.sessions add column if not exists atlasaio_id text;
 create table if not exists bank_auth.attempts (
   state text primary key,
   proof text not null,
   verifier text not null,
-  session_digest text references bank_auth.sessions(digest) on delete cascade,
-  intent text not null check (intent in ('login','bind')),
-  check ((intent = 'bind') = (session_digest is not null)),
+  intent text not null check (intent = 'login'),
   expires timestamptz not null default now() + interval '10 minutes'
 );
 create index if not exists attempts_expiry on bank_auth.attempts(expires);
