@@ -263,14 +263,14 @@ grant select, insert, update, delete on public.fund_flows to service_role;
 grant select on public.public_fund_flows to service_role;
 grant usage, select on all sequences in schema public to service_role;
 
--- 客户账户独立于本机管理员，仅由银行管理员核准 Atlasaio 用户 ID。
+-- 客户账户独立于本机管理员，首次通过 Atlasaio 鉴权时自动创建。
 create schema if not exists bank_auth;
 revoke all on schema bank_auth from public, anon, authenticated;
 create table if not exists bank_auth.accounts (
   id uuid primary key default gen_random_uuid(),
   enabled boolean not null default true
 );
--- 旧版账户保留原 UUID 和停用检查。新账户由管理员创建，无需邮箱。
+-- 旧版账户保留原 UUID 和停用检查。新账户由登录服务创建，无需邮箱。
 alter table bank_auth.accounts add column if not exists legacy_user_id uuid references auth.users(id) on delete restrict;
 do $$
 begin
@@ -291,8 +291,6 @@ create table if not exists bank_auth.identities (
   subject text not null check (subject ~ '^[1-9][0-9]{0,19}$'),
   username text not null
 );
--- 旧版自助绑定需经管理员重新核准。
-alter table bank_auth.identities add column if not exists approved boolean not null default false;
 do $$
 begin
   if exists (select 1 from bank_auth.identities group by issuer, subject having count(*) > 1)
@@ -301,6 +299,34 @@ begin
 end $$;
 create unique index if not exists identity_owner on bank_auth.identities(issuer, subject);
 create unique index if not exists account_identity on bank_auth.identities(issuer, account_id);
+
+-- 只允许客户服务在验证 Atlasaio 身份后调用。与会话轮换共用事务。
+create or replace function bank_auth.resolve_atlasaio(p_subject text, p_username text)
+returns uuid language plpgsql security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_issuer constant text := 'https://prun.atlasaio.com';
+  v_account uuid;
+begin
+  perform pg_advisory_xact_lock(hashtextextended(v_issuer || ':' || p_subject, 0));
+  select account_id into v_account from bank_auth.identities
+    where issuer=v_issuer and subject=p_subject for update;
+  if not found then
+    insert into bank_auth.accounts default values returning id into v_account;
+    insert into bank_auth.identities(account_id, issuer, subject, username)
+      values (v_account, v_issuer, p_subject, p_username);
+  else
+    -- 必须先查完整关联，再检查停用状态，防止给停用客户另建账户。
+    perform 1 from bank_auth.accounts a join bank_auth.active_accounts v using(id)
+      where a.id=v_account and a.enabled for update of a;
+    if not found then return null; end if;
+    update bank_auth.identities set username=p_username
+      where issuer=v_issuer and subject=p_subject and username is distinct from p_username;
+  end if;
+  return v_account;
+end $$;
+revoke all on function bank_auth.resolve_atlasaio(text,text) from public, anon, authenticated;
 
 create table if not exists bank_auth.sessions (
   digest text primary key,

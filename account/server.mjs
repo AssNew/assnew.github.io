@@ -42,22 +42,16 @@ async function session(db, digest) {
     `select a.id, s.csrf, i.username from bank_auth.sessions s
      join bank_auth.active_accounts a on a.id=s.account_id
      join bank_auth.identities i on i.account_id=a.id and i.subject=s.atlasaio_id
-     where s.digest=$1 and s.expires>clock_timestamp() and i.issuer=$2 and i.approved`,
+     where s.digest=$1 and s.expires>clock_timestamp() and i.issuer=$2`,
     [digest, issuer]);
   return result.rows[0];
 }
 
 async function signIn(db, identity) {
-  const approved = await db.query(
-    `select a.id from bank_auth.accounts a
-     join bank_auth.active_accounts v using(id)
-     join bank_auth.identities i on i.account_id=a.id
-     where a.enabled and i.issuer=$1 and i.subject=$2 and i.approved
-     for update of a, i`, [issuer, identity.id]);
-  check(approved.rowCount === 1, 'denied');
-  const accountId = approved.rows[0].id;
-  await db.query('update bank_auth.identities set username=$1 where account_id=$2 and issuer=$3',
-    [identity.username, accountId, issuer]);
+  const result = await db.query('select bank_auth.resolve_atlasaio($1,$2) as id',
+    [identity.id, identity.username]);
+  const accountId = result.rows[0].id;
+  check(accountId, 'denied');
   await db.query('delete from bank_auth.sessions where account_id=$1', [accountId]);
   const token = random();
   await db.query('insert into bank_auth.sessions(digest,account_id,csrf,atlasaio_id) values ($1,$2,$3,$4)',
@@ -209,6 +203,9 @@ if (import.meta.main) {
   try {
     await session(pool, hash(''));
     await pool.query('select state from bank_auth.attempts limit 0');
+    const permissions = await pool.query(
+      "select has_function_privilege('bank_auth.resolve_atlasaio(text,text)', 'execute') as allowed");
+    check(permissions.rows[0].allowed);
   } catch {
     await pool.end();
     throw new Error('账户数据库不可用，请检查 DATABASE_URL、数据库迁移和 account/grants.sql');

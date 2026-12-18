@@ -66,7 +66,7 @@
     const link = $("accountLink");
     if (cfg.ACCOUNT_URL) return;
     if (origin && /^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?$/.test(origin) && URL.canParse(origin)) {
-      link.href = origin + "/account";
+      link.href = origin + "/api/auth/fluxer";
       link.textContent = "Atlasaio 登录";
       link.hidden = false;
     } else {

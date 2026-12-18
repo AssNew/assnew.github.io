@@ -16,7 +16,6 @@ test('isolated bank account authentication', async t => {
   t.after(() => pool.end());
   const sql = text => readFileSync(new URL('../supabase/' + text + '.sql', import.meta.url), 'utf8');
   const alice = randomUUID();
-  const browserUser = randomUUID();
   await pool.query(`create schema auth;
     create table auth.users(id uuid primary key, banned_until timestamptz, deleted_at timestamptz);
     create role anon; create role authenticated; create role service_role bypassrls;`);
@@ -29,10 +28,9 @@ test('isolated bank account authentication', async t => {
   assert.equal(bank.account_origin, origin);
   const subject = '1234567890123456789';
   const browserSubject = '789012345678901234';
-  await pool.query('insert into bank_auth.accounts(id) values ($1),($2)', [alice, browserUser]);
-  await pool.query(`insert into bank_auth.identities(account_id,issuer,subject,username,approved)
-    values ($1,'https://prun.atlasaio.com',$2,'original',true),
-           ($3,'https://prun.atlasaio.com',$4,'',true)`, [alice, subject, browserUser, browserSubject]);
+  await pool.query('insert into bank_auth.accounts(id) values ($1)', [alice]);
+  await pool.query(`insert into bank_auth.identities(account_id,issuer,subject,username)
+    values ($1,'https://prun.atlasaio.com',$2,'original')`, [alice, subject]);
   await pool.query("insert into loan_requests(applicant,amount) values ('original',42)");
   const expected = (await pool.query('select * from loan_requests')).rows;
   await pool.query('create role bank_account_server');
@@ -62,7 +60,7 @@ test('isolated bank account authentication', async t => {
     }
     assert.equal(url, 'https://prun.atlasaio.com/api/v1/users/@me');
     const code = options.headers.Authorization.slice(7);
-    const id = code === 'secondGrant' ? subject : code;
+    const id = code === 'secondGrant' ? '999' : code;
     return Response.json({ id: code === 'bad' ? 123 : id, bot: code === 'bot', username });
   }
   const server = accountServer(limited, env, mock);
@@ -126,7 +124,7 @@ test('isolated bank account authentication', async t => {
     assert.equal((await a.call(path, {})).status, 404);
   }
   await assert.rejects(limited.query('insert into bank_auth.accounts default values'), /permission denied/);
-  await assert.rejects(limited.query('update bank_auth.identities set approved=true'), /permission denied/);
+  await assert.rejects(limited.query('update bank_auth.identities set username=null'), /permission denied/);
   await assert.rejects(limited.query('insert into bank_auth.identities default values'), /permission denied/);
   const expired = await a.start();
   await pool.query("update bank_auth.attempts set expires=now()-interval '1 minute'");
@@ -140,14 +138,17 @@ test('isolated bank account authentication', async t => {
   const cancelled = await a.start();
   const cancel = await a.call('/api/auth/fluxer/callback?error=access_denied&state=' + cancelled.get('state'));
   assert.equal(cancel.headers.get('location'), '/account#cancel');
-  // A matching display name must never create an account or grant access.
-  assert.equal(await a.finish(await a.start(), '999'), '/account#denied');
-  assert.equal(await a.current(), undefined);
+  assert.equal((await pool.query('select * from bank_auth.accounts')).rowCount, 1);
+  // Two first logins with the same ID and an existing user's display name.
+  const starts = await Promise.all([a.start(), b.start()]);
+  const results = await Promise.all([a.finish(starts[0], '999'), b.finish(starts[1], 'secondGrant')]);
+  assert.deepEqual(results, ['/account#signedin', '/account#signedin']);
+  const sessions = (await Promise.all([a.current(), b.current()])).filter(Boolean);
+  assert.equal(sessions.length, 1);
+  assert.notEqual(sessions[0].id, alice);
   assert.equal((await pool.query('select * from bank_auth.accounts')).rowCount, 2);
   assert.equal((await pool.query('select * from bank_auth.identities')).rowCount, 2);
-  await pool.query('update bank_auth.identities set approved=false where account_id=$1', [alice]);
-  assert.equal(await a.finish(await a.start(), subject), '/account#denied');
-  await pool.query('update bank_auth.identities set approved=true where account_id=$1', [alice]);
+  await Promise.all([a.logout(), b.logout()]);
   username = 'renamed';
   const retry = await a.start();
   assert.equal(await a.finish(retry, subject), '/account#signedin');
@@ -206,8 +207,8 @@ test('isolated bank account authentication', async t => {
             json: url.pathname === '/rest/v1/public_bank' ? [bank] : []
           });
         }
-        if (url.origin === origin && url.pathname === '/account') {
-          return route.fulfill({ status: 302, headers: { location: home + '/account' } });
+        if (url.origin === origin && url.pathname === '/api/auth/fluxer') {
+          return route.fulfill({ status: 302, headers: { location: home + '/api/auth/fluxer' } });
         }
         if (url.href.startsWith('https://prun.atlasaio.com/api/v1/oauth2/authorize?')) {
           assert.equal(url.searchParams.get('redirect_uri'), redirect);
@@ -220,12 +221,13 @@ test('isolated bank account authentication', async t => {
       const click = name => page.getByText(name, { exact: true }).click();
       await page.goto(pages);
       await click('Atlasaio 登录');
-      await page.waitForURL(home + '/account');
-      assert.equal(await page.locator('input, form, #bind').count(), 0);
-      await click('使用 Atlasaio 登录');
       await click('同意授权');
       await page.getByText('登录成功。').waitFor();
-      assert.equal(await page.locator('#number').textContent(), browserUser);
+      assert.equal(await page.locator('input, form, #bind').count(), 0);
+      const browserUser = await page.locator('#number').textContent();
+      assert.match(browserUser, /^[0-9a-f-]{36}$/);
+      assert.equal((await pool.query('select account_id from bank_auth.identities where subject=$1',
+        [browserSubject])).rows[0].account_id, browserUser);
       await click('返回银行公示页');
       await page.waitForURL(pages + '/');
       await click('Atlasaio 登录');

@@ -3,7 +3,7 @@ const notices = {
   cancel: '已取消授权。',
   expired: '授权已失效，请在同一浏览器重新发起。',
   provider: '社区验证失败，请重新授权。',
-  denied: '此 Atlasaio 账户未获银行授权或已停用，请联系管理员核查。',
+  denied: '银行账户已停用，请联系管理员核查。',
   signedin: '登录成功。',
   invalid: '请刷新页面后重试。'
 };
