@@ -102,7 +102,7 @@ export function createHandler(pool, env, request = fetch) {
     let stage = 'invalid';
     try {
       if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-      if (req.method === 'POST' && (path === '/session' || path === '/logout')) {
+      if (req.method === 'POST') {
         if (req.headers.get('origin') !== bank || !req.headers.get('content-type')?.startsWith('application/json')) {
           return json({}, 403);
         }
@@ -112,18 +112,64 @@ export function createHandler(pool, env, request = fetch) {
           await pool.query('delete from bank_auth.sessions where csrf=$1', [body.csrf]);
           return json({ ok: true });
         }
-        check(valid(body.ticket) && valid(body.verifier));
-        const result = await pool.query(
-          `with consumed as (
-             delete from bank_auth.receipts where ticket=$1 and challenge=$2 and expires>now()
-             returning session_digest
-           )
-           select a.id, i.username, s.csrf from consumed c
-           join bank_auth.sessions s on s.digest=c.session_digest
-           join bank_auth.active_accounts a on a.id=s.account_id
-           join bank_auth.identities i on i.account_id=a.id and i.subject=s.atlasaio_id
-           where i.issuer=$3 and s.expires>now()`, [hash(body.ticket), hash(body.verifier), issuer]);
-        return result.rowCount ? json(result.rows[0]) : json({}, 401);
+        if (path === '/session') {
+          check(valid(body.ticket) && valid(body.verifier));
+          const pageToken = random();
+          const result = await transaction(pool, async db => {
+            const r = await db.query(
+              `with consumed as (
+                 delete from bank_auth.receipts where ticket=$1 and challenge=$2 and expires>now()
+                 returning session_digest
+               ), updated as (
+                 update bank_auth.sessions s set page_digest=$4 from consumed c
+                 where s.digest=c.session_digest and s.expires>now()
+                 returning s.account_id, s.csrf, s.atlasaio_id
+               )
+               select u.account_id as id, i.username, u.csrf from updated u
+               join bank_auth.active_accounts a on a.id=u.account_id
+               join bank_auth.identities i on i.account_id=u.account_id and i.subject=u.atlasaio_id
+               where i.issuer=$3`, [hash(body.ticket), hash(body.verifier), issuer, hash(pageToken)]);
+            return r.rowCount ? r.rows[0] : null;
+          });
+          return result ? json({ ...result, token: pageToken }) : json({}, 401);
+        }
+        if (path === '/me') {
+          check(valid(body.token));
+          const result = await pool.query(
+            `select a.id, i.username from bank_auth.sessions s
+             join bank_auth.active_accounts a on a.id=s.account_id
+             join bank_auth.identities i on i.account_id=a.id and i.subject=s.atlasaio_id
+             where s.page_digest=$1 and i.issuer=$2 and s.expires>now()`,
+            [hash(body.token), issuer]);
+          return result.rowCount ? json(result.rows[0]) : json({}, 401);
+        }
+        if (path === '/loan') {
+          check(valid(body.token));
+          const who = await pool.query(
+            `select a.id, i.username from bank_auth.sessions s
+             join bank_auth.active_accounts a on a.id=s.account_id
+             join bank_auth.identities i on i.account_id=a.id and i.subject=s.atlasaio_id
+             where s.page_digest=$1 and i.issuer=$2 and s.expires>now()`,
+            [hash(body.token), issuer]);
+          if (!who.rowCount) return json({ error: '未登录或登录已过期，请重新登录' }, 401);
+          const acct = who.rows[0];
+          const amount = Number(body.amount);
+          if (!isFinite(amount) || amount <= 0) return json({ error: '金额必须大于0' }, 400);
+          try {
+            const res = await pool.query(
+              'select bank_auth.submit_loan_request($1,$2,$3,$4,$5,$6) as id',
+              [acct.id, acct.username, amount, body.currency || null,
+               body.termDays == null ? null : Number(body.termDays),
+               body.purpose == null ? null : String(body.purpose)]);
+            const id = res.rows[0] && res.rows[0].id;
+            if (id == null) return json({ error: '提交失败' }, 400);
+            if (Number(id) < 0) return json({ error: '提交过于频繁，请稍后再试' }, 429);
+            return json({ id: Number(id) });
+          } catch (dbErr) {
+            return json({ error: dbErr && dbErr.message ? dbErr.message : '提交失败' }, 400);
+          }
+        }
+        return json({}, 404);
       }
       if (req.method !== 'GET') return json({}, 404);
       if (path === '/start' || path === '/resume') {

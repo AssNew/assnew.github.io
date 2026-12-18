@@ -5,9 +5,12 @@
   const API = (cfg.SUPABASE_URL || "").replace(/\/+$/, "") + "/rest/v1";
   const KEY = cfg.SUPABASE_PUBLISHABLE_KEY || "";
   const POLL = cfg.POLL_INTERVAL_MS || 15000;
+  const EDGE = (cfg.SUPABASE_URL || "").replace(/\/+$/, "") + "/functions/v1/bank-auth";
+  const TOKEN_KEY = "bankAuthToken";
 
   let currentBankCurrency = "ICA";
   let acceptingLoans = true;
+  let authAccount = null;
 
   const H = {
     apikey: KEY,
@@ -48,17 +51,80 @@
     return text ? JSON.parse(text) : null;
   }
 
+  function readToken() {
+    try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+  }
+
+  async function edgePost(path, data) {
+    return fetch(EDGE + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data || {})
+    });
+  }
+
+  async function refreshAuth() {
+    if (!cfg.ATLASAIO_LOGIN) { authAccount = null; applyAuthUI(); return; }
+    const token = readToken();
+    if (!token) { authAccount = null; applyAuthUI(); return; }
+    try {
+      const r = await edgePost("/me", { token: token });
+      if (r.ok) {
+        const who = await r.json();
+        if (who && who.id) authAccount = { id: who.id, username: who.username || "", token: token };
+        else authAccount = null;
+      } else if (r.status >= 400 && r.status < 500) {
+        try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+        authAccount = null;
+      }
+    } catch (e) { /* keep current state on network error */ }
+    applyAuthUI();
+  }
+
+  function applyAuthUI() {
+    const logged = !!authAccount;
+    const status = $("loginStatus");
+    if (status) {
+      if (cfg.ATLASAIO_LOGIN) {
+        status.hidden = false;
+        status.textContent = logged ? ("已登录 · " + (authAccount.username || "")) : "未登录";
+        status.classList.toggle("on", logged);
+      } else {
+        status.hidden = true;
+      }
+    }
+    if (cfg.ATLASAIO_LOGIN) {
+      const link = $("accountLink");
+      if (link) {
+        link.href = logged ? "./account/" : "./account/#login";
+        link.textContent = logged ? "账号设置" : "Atlasaio 登录";
+        link.hidden = false;
+      }
+    }
+    const applicant = document.querySelector('#loanForm input[name="applicant"]');
+    if (applicant) {
+      applicant.value = logged ? (authAccount.username || "") : "";
+      applicant.placeholder = logged ? "" : "请先登录 Atlasaio";
+    }
+    updateAcceptUI();
+  }
+
   function updateAcceptUI() {
     const panel = $("sec-apply");
     if (panel) panel.classList.toggle("locked", !acceptingLoans);
+    const logged = !!authAccount;
+    if ($("authNotice")) $("authNotice").hidden = !(acceptingLoans && !logged);
     const btn = $("submitBtn");
     if (!btn) return;
-    if (acceptingLoans) {
-      btn.disabled = false;
-      btn.textContent = "提交贷款申请";
-    } else {
+    if (!acceptingLoans) {
       btn.disabled = true;
       btn.textContent = "暂时停止贷款申请";
+    } else if (!logged) {
+      btn.disabled = true;
+      btn.textContent = "请先登录后再提交";
+    } else {
+      btn.disabled = false;
+      btn.textContent = "提交贷款申请";
     }
   }
 
@@ -275,20 +341,13 @@
 
   async function refresh() {
     try {
-      await Promise.all([loadBank(), loadLoans(), loadAnnouncements(), loadFundFlows()]);
+      await Promise.all([loadBank(), loadLoans(), loadAnnouncements(), loadFundFlows(), refreshAuth()]);
       setConn("ok");
     } catch (e) {
       console.error(e);
       setConn("err");
       $("lastUpdate").textContent = "连接失败，稍后重试";
     }
-  }
-
-  if (cfg.ATLASAIO_LOGIN) {
-    const link = $("accountLink");
-    link.href = "./account/#login";
-    link.textContent = "Atlasaio 登录";
-    link.hidden = false;
   }
 
   // ---- 提交表单 ----
@@ -300,60 +359,52 @@
     msg.className = "form-msg";
     msg.textContent = "";
     if (!acceptingLoans) { msg.className = "form-msg err"; msg.textContent = "暂时停止贷款申请"; return; }
+    if (!authAccount || !(authAccount.token || readToken())) {
+      msg.className = "form-msg err";
+      msg.textContent = "请先使用 Atlasaio 登录后再提交申请";
+      return;
+    }
+    const token = authAccount.token || readToken();
 
-    const applicant = form.applicant.value.trim();
     const amountStr = String(form.amount.value).trim();
     const periodsStr = String(form.periods.value).trim();
     const purpose = form.purpose.value.trim();
     const amount = Number(amountStr);
     const periods = Number(periodsStr);
-    const APPLICANT_RE = /^[A-Za-z0-9_\- \u4e00-\u9fa5]+$/;
 
-    if (!applicant) { msg.className = "form-msg err"; msg.textContent = "请填写用户名"; return; }
-    if (applicant.length > 20) { msg.className = "form-msg err"; msg.textContent = "用户名不能超过 20 个字符"; return; }
-    if (!APPLICANT_RE.test(applicant)) { msg.className = "form-msg err"; msg.textContent = "用户名仅允许中英文、数字、空格、下划线、连字符"; return; }
     if (amountStr.length > 8) { msg.className = "form-msg err"; msg.textContent = "申请金额最多 8 位数字"; return; }
     if (!(amount > 0)) { msg.className = "form-msg err"; msg.textContent = "请填写有效金额"; return; }
     if ([5, 7, 9, 10].indexOf(periods) === -1) { msg.className = "form-msg err"; msg.textContent = "期限仅支持 5 / 7 / 9 / 10 期"; return; }
     if (purpose.length > 200) { msg.className = "form-msg err"; msg.textContent = "用途说明不能超过 200 个字符"; return; }
 
-    const payload = {
-      p_applicant: applicant,
-      p_amount: amount,
-      p_currency: currentBankCurrency,
-      p_term_days: periods * 7,
-      p_purpose: purpose || null
-    };
-
     btn.disabled = true;
     try {
-      const r = await fetch(API + "/rpc/submit_loan_request", {
-        method: "POST",
-        headers: Object.assign({ "Content-Type": "application/json" }, H),
-        body: JSON.stringify(payload)
+      const r = await edgePost("/loan", {
+        token: token,
+        amount: amount,
+        currency: currentBankCurrency,
+        termDays: periods * 7,
+        purpose: purpose || null
       });
       const bodyText = await r.text();
-      if (!r.ok) {
-        let m = bodyText;
-        try { const j = JSON.parse(bodyText); m = j.message || j.error || bodyText; } catch (e) { /* keep raw */ }
-        throw new Error(m);
-      }
-      const newId = Number(String(bodyText).replace(/"/g, ""));
+      let data = {};
+      try { data = bodyText ? JSON.parse(bodyText) : {}; } catch (err) { data = {}; }
+      if (!r.ok) throw new Error(data.error || bodyText || ("HTTP " + r.status));
+      const newId = Number(data.id);
       if (!(newId > 0)) {
         msg.className = "form-msg err";
-        msg.textContent = newId === -2
-          ? "本时段申请名额已满（每半小时最多 5 条），请稍后再试"
-          : "提交过于频繁，请稍后再试";
+        msg.textContent = data.error || "提交失败";
         return;
       }
       msg.className = "form-msg ok";
       msg.textContent = "提交成功！申请编号 #" + newId;
       form.reset();
+      applyAuthUI();
       refresh();
     } catch (err) {
       console.error(err);
       msg.className = "form-msg err";
-      msg.textContent = "提交失败：" + err.message;
+      msg.textContent = "提交失败：" + (err && err.message ? err.message : err);
     } finally {
       updateAcceptUI();
     }
@@ -392,6 +443,8 @@
   $("modalClose").addEventListener("click", hideDetail);
   $("modal").addEventListener("click", function (e) { if (e.target === $("modal")) hideDetail(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") hideDetail(); });
+  window.addEventListener("storage", function (e) { if (e.key === TOKEN_KEY) refreshAuth(); });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) refreshAuth(); });
 
   refresh();
   setInterval(refresh, POLL);

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=20261218g">
+  <link rel="stylesheet" href="./styles.css?v=20261219a">
 </head>
 <body>
   <div class="app-shell">
@@ -68,6 +68,7 @@
           <span class="subtitle">Kosmos Hieros Neko Foundation Bank</span>
         </div>
         <div class="topbar-right">
+          <span id="loginStatus" class="login-status" hidden></span>
           <a id="accountLink" hidden>客户登录</a>
           <div class="sync-status">
             <span id="conn" class="dot dot-wait" title="连接状态"></span>
@@ -124,8 +125,8 @@
             </div>
             <form id="loanForm" autocomplete="off">
               <label>
-                <span>用户名</span>
-                <input name="applicant" required maxlength="20" placeholder="≤20 字符，例如 MioandMeow">
+                <span>申请人（当前登录账户）</span>
+                <input name="applicant" maxlength="128" placeholder="请先登录 Atlasaio" readonly>
               </label>
               <div class="row">
                 <label>
@@ -146,6 +147,7 @@
                 <span>用途说明</span>
                 <textarea name="purpose" rows="3" maxlength="200" placeholder="≤200 字符，简述贷款用途与还款计划…"></textarea>
               </label>
+              <p id="authNotice" class="form-msg err" hidden>请先 <a href="./account/#login">使用 Atlasaio 登录</a> 后再提交贷款申请。</p>
               <button type="submit" id="submitBtn">提交贷款申请</button>
               <p id="formMsg" class="form-msg" role="status"></p>
             </form>
@@ -235,7 +237,7 @@
     </div>
   </div>
 
-  <script src="./config.js?v=20261218g"></script>
-  <script src="./app.js?v=20261218g"></script>
+  <script src="./config.js?v=20261219a"></script>
+  <script src="./app.js?v=20261219a"></script>
 </body>
 </html>

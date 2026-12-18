@@ -685,6 +685,10 @@ button.ghost:hover {
 }
 #accountLink:hover { background: var(--primary-hover); text-decoration: none; }
 .account-body a { color: var(--link); font-size: .85rem; }
+.login-status { font-size: .8rem; color: var(--muted); white-space: nowrap; }
+.login-status.on { color: var(--pos); font-weight: 600; }
+#authNotice[hidden] { display: none; }
+#authNotice a { color: var(--link); }
 .account-page { overflow: auto; padding: 8vh 16px; }
 .account-page .panel { max-width: 430px; margin: auto; }
 .account-body { padding: 24px; overflow-wrap: anywhere; }

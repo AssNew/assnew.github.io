@@ -185,8 +185,8 @@ begin
 end;
 $$;
 
-revoke all on function public.submit_loan_request(text, numeric, text, integer, text) from public;
-grant execute on function public.submit_loan_request(text, numeric, text, integer, text) to anon, authenticated, service_role;
+revoke all on function public.submit_loan_request(text, numeric, text, integer, text) from public, anon, authenticated;
+grant execute on function public.submit_loan_request(text, numeric, text, integer, text) to service_role;
 
 -- 3) 刷新公开视图：展示游戏内短合同号 + 分期进度（用途/期限仍返回，供详情面板使用）
 drop view if exists public.public_loans;
@@ -361,6 +361,113 @@ end $$;
 drop trigger if exists disable_sessions on bank_auth.accounts;
 create trigger disable_sessions after update of enabled on bank_auth.accounts
   for each row execute function bank_auth.invalidate_sessions();
+-- 会话的页面凭证摘要（首页/提交接口用 Bearer 令牌，区别于 HttpOnly Cookie 的 digest）
+alter table bank_auth.sessions add column if not exists page_digest text;
+create unique index if not exists sessions_page_digest on bank_auth.sessions(page_digest) where page_digest is not null;
+
+-- 贷款申请绑定客户账户（历史记录保留 NULL）
+alter table public.loan_requests add column if not exists account_id uuid;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conrelid='public.loan_requests'::regclass
+                 and conname='loan_requests_account_id_fkey') then
+    alter table public.loan_requests add constraint loan_requests_account_id_fkey
+      foreign key (account_id) references bank_auth.accounts(id) on delete set null;
+  end if;
+end $$;
+create index if not exists loan_requests_account on public.loan_requests(account_id, created_at desc);
+
+-- 已登录客户（Edge Function 验证会话后）提交贷款申请。
+create or replace function bank_auth.submit_loan_request(
+  p_account   uuid,
+  p_applicant text,
+  p_amount    numeric,
+  p_currency  text default null,
+  p_term_days integer default null,
+  p_purpose   text default null
+) returns bigint
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_id bigint;
+  v_cur text;
+  v_bank_currency text;
+  v_app text;
+  v_amount numeric;
+  v_bucket timestamptz;
+  v_count integer;
+begin
+  if not exists (select 1 from bank_auth.active_accounts where id = p_account) then
+    raise exception '账户不可用';
+  end if;
+
+  if not coalesce((select accepting_loans from public.bank_state where id = 1), true) then
+    raise exception '暂时停止贷款申请';
+  end if;
+
+  p_applicant := btrim(coalesce(p_applicant, ''));
+  if length(p_applicant) = 0 then raise exception '用户名不能为空'; end if;
+  if length(p_applicant) > 128 then raise exception '用户名过长'; end if;
+  v_app := lower(p_applicant);
+
+  if p_amount is null or p_amount <= 0 then raise exception '金额必须大于0'; end if;
+  if p_amount > 99999999 then raise exception '金额超出上限(最多8位)'; end if;
+  v_amount := round(p_amount, 2);
+  if v_amount <= 0 then raise exception '金额必须至少为 0.01'; end if;
+
+  if p_term_days is not null then
+    if p_term_days < 1 then raise exception '期限必须≥1天'; end if;
+    if p_term_days > 7000 then raise exception '期限超出上限'; end if;
+  end if;
+
+  p_purpose := nullif(btrim(coalesce(p_purpose, '')), '');
+  if length(coalesce(p_purpose, '')) > 200 then raise exception '用途说明不能超过200个字符'; end if;
+
+  v_cur := upper(btrim(coalesce(p_currency, '')));
+  select upper(btrim(currency)) into v_bank_currency from public.bank_state where id = 1;
+  if v_cur = '' then v_cur := coalesce(v_bank_currency, 'CIS'); end if;
+  if v_cur <> coalesce(v_bank_currency, '') and v_cur not in ('CIS', 'ICA', 'NCC', 'AIC') then
+    raise exception '币种非法';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('bank_loan:' || p_account::text, 0));
+  if exists (
+    select 1 from public.loan_requests
+    where account_id = p_account
+      and amount = v_amount and currency = v_cur and status = 'pending'
+      and created_at > now() - interval '24 hours'
+  ) then
+    raise exception '存在重复的待审申请';
+  end if;
+
+  v_bucket := to_timestamp(floor(extract(epoch from now()) / 600) * 600);
+  insert into public.submit_throttle (scope, bucket_start, cnt)
+  values ('acct:' || p_account::text, v_bucket, 1)
+  on conflict (scope, bucket_start) do update set cnt = least(submit_throttle.cnt, 3) + 1
+  returning cnt into v_count;
+  if v_count > 3 then return -1; end if;
+
+  with expired as (
+    select scope, bucket_start from public.submit_throttle
+    where bucket_start < v_bucket - interval '1 day'
+    order by bucket_start
+    limit 100 for update skip locked
+  )
+  delete from public.submit_throttle t
+  using expired e
+  where t.scope = e.scope and t.bucket_start = e.bucket_start;
+
+  insert into public.loan_requests (account_id, applicant, amount, currency, term_days, purpose, status)
+  values (p_account, p_applicant, v_amount, v_cur, p_term_days, p_purpose, 'pending')
+  returning id into v_id;
+
+  return v_id;
+end;
+$$;
+revoke all on function bank_auth.submit_loan_request(uuid, text, numeric, text, integer, text) from public, anon, authenticated;
+
 revoke all on all tables in schema bank_auth from public, anon, authenticated;
 
 notify pgrst, 'reload schema';

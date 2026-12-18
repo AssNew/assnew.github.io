@@ -47,6 +47,7 @@ el('logout').onclick = async () => {
     const response = await post('logout', { csrf });
     if (!response.ok) throw new Error('logout');
     csrf = null;
+    localStorage.removeItem('bankAuthToken');
     guest('已退出登录。');
   } catch {
     el('message').textContent = '退出失败，请重试。';
@@ -67,6 +68,9 @@ async function load() {
   const response = await post('session', { ticket: fragment.slice(7), verifier });
   if (!response.ok) return guest(notices.expired);
   const current = await response.json();
+  if (current.token) {
+    try { localStorage.setItem('bankAuthToken', current.token); } catch (e) { /* ignore */ }
+  }
   csrf = current.csrf;
   el('message').textContent = '登录成功。';
   el('number').textContent = current.id;
