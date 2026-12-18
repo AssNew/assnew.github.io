@@ -29,7 +29,7 @@ loadEnv(path.join(__dirname, ".env"));
 
 const cfg = {
   port: Number(process.env.PORT || 8787),
-  adminPassword: process.env.ADMIN_PASSWORD || "admin",
+  adminPassword: process.env.ADMIN_PASSWORD || "",
   sbUrl: process.env.SUPABASE_URL,
   sbKey: process.env.SUPABASE_SECRET_KEY,
   fioBase: process.env.FIO_BASE_URL || "https://rest.fnar.net",
@@ -40,6 +40,14 @@ const cfg = {
   pollMin: Number(process.env.POLL_MINUTES || 3)
 };
 
+if (cfg.adminPassword.trim().length < 12 || cfg.adminPassword.trim() === "change-me-please") {
+  throw new Error("请在 admin/.env 中设置至少 12 字符的 ADMIN_PASSWORD，不能使用示例口令");
+}
+function passwordDigest(password) {
+  return crypto.createHash("sha256").update(password).digest();
+}
+const adminPasswordDigest = passwordDigest(cfg.adminPassword);
+
 const sb = createSupabase({ url: cfg.sbUrl, key: cfg.sbKey });
 const fio = createFio({
   baseUrl: cfg.fioBase,
@@ -48,7 +56,13 @@ const fio = createFio({
   token: cfg.fioToken
 });
 
-const sessions = new Set();
+const SESSION_TTL = 8 * 60 * 60 * 1000;
+const MAX_SESSIONS = 32;
+const LOGIN_WINDOW = 60 * 1000;
+const MAX_LOGIN_FAILURES = 8;
+const sessions = new Map();
+let loginFailures = 0;
+let loginWindowEnds = 0;
 const logs = [];
 function log(msg) {
   const line = "[" + new Date().toISOString() + "] " + msg;
@@ -325,23 +339,26 @@ function readBody(req) {
 }
 
 function authed(req) {
-  const t = req.headers["x-admin-token"];
-  return t && sessions.has(t);
+  const token = req.headers["x-admin-token"];
+  const expires = sessions.get(token);
+  if (expires > Date.now()) return true;
+  sessions.delete(token);
+  return false;
 }
 
 // ---------- 业务操作 ----------
 async function getState() {
-  const [bank, requests, contracts, announcements, flows] = await Promise.all([
+  const [bank, ledger, requests, contracts, announcements, flows] = await Promise.all([
     sb.get("/bank_state?select=*&id=eq.1"),
+    sb.get("/public_bank?select=currency,available,outstanding"),
     sb.get("/loan_requests?select=*&order=created_at.desc&limit=500"),
     sb.get("/contract_status?select=*&order=last_synced_at.desc&limit=1000"),
     sb.get("/announcements?select=*&order=pinned.desc,created_at.desc&limit=200").catch(() => []),
-    sb.get("/fund_flows?select=*&order=occurred_at.desc,id.desc&limit=300").catch(() => [])
+    sb.get("/public_fund_flows?order=occurred_at.desc,id.desc&limit=300").catch(() => [])
   ]);
-  const reqMap = {};
-  for (const r of requests || []) reqMap[r.id] = r;
   return {
     bank: (bank && bank[0]) || null,
+    ledger: (ledger && ledger[0]) || null,
     requests: requests || [],
     contracts: contracts || [],
     announcements: announcements || [],
@@ -363,11 +380,27 @@ async function handleApi(req, res, url) {
 
   if (p === "/api/login" && method === "POST") {
     const body = await readBody(req);
-    if (String(body.password || "") !== cfg.adminPassword) {
+    const now = Date.now();
+    if (now >= loginWindowEnds) {
+      loginWindowEnds = now + LOGIN_WINDOW;
+      loginFailures = 0;
+    }
+    if (loginFailures >= MAX_LOGIN_FAILURES) {
+      res.setHeader("Retry-After", Math.ceil((loginWindowEnds - now) / 1000));
+      return json(res, 429, { ok: false, error: "登录失败次数过多，请稍后重试" });
+    }
+    const password = typeof body?.password === "string" ? body.password : "";
+    if (!crypto.timingSafeEqual(passwordDigest(password), adminPasswordDigest)) {
+      loginFailures += 1;
       return json(res, 401, { ok: false, error: "口令错误" });
     }
+    loginFailures = 0;
     const token = crypto.randomUUID();
-    sessions.add(token);
+    for (const [key, expires] of sessions) {
+      if (expires <= now) sessions.delete(key);
+    }
+    if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
+    sessions.set(token, now + SESSION_TTL);
     log("管理员登录");
     return json(res, 200, { ok: true, token });
   }

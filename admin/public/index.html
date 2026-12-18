@@ -203,14 +203,14 @@ tr.row-click{cursor:pointer}
     <section class="panel">
       <h2>资金账本总览</h2>
       <div class="cards">
-        <div class="card"><div class="l">TOTAL CAPITAL · 总资金</div><div class="v" id="cTotal">—</div></div>
-        <div class="card"><div class="l">DISBURSED · 已放贷</div><div class="v" id="cDisb">—</div></div>
+        <div class="card"><div class="l">BASE CAPITAL · 基础资金</div><div class="v" id="cTotal">—</div></div>
+        <div class="card"><div class="l">OUTSTANDING · 未回收本金</div><div class="v" id="cOutstanding">—</div></div>
         <div class="card hl"><div class="l">AVAILABLE · 可用余额</div><div class="v" id="cAvail">—</div></div>
         <div class="card"><div class="l">FIO LIQUID · 流动资金</div><div class="v" id="cLiquid">—</div></div>
         <div class="card"><div class="l">LAST SYNC · 最近同步</div><div class="v" id="cSync" style="font-size:.78rem;font-weight:500">—</div></div>
       </div>
       <div class="bankform">
-        <label>总资金（手动维护）
+        <label>基础资金（不含注资与提取）
           <input id="totalInput" type="number" min="0" step="0.01">
         </label>
         <label>币种
@@ -430,11 +430,10 @@ tr.row-click{cursor:pointer}
     if(s.config.fioConfigured){ pill.textContent = "FIO ONLINE"; pill.className="pill on"; }
     else { pill.textContent = "FIO UNSET"; pill.className="pill off"; }
 
-    const disbursed = reqs.filter(r=>r.status==="approved").reduce((a,r)=>a+(Number(r.amount)||0),0);
-    const total = Number(b.total_capital)||0;
-    $("cTotal").textContent = fmt(total)+" "+cur;
-    $("cDisb").textContent = fmt(disbursed)+" "+cur;
-    $("cAvail").textContent = fmt(total-disbursed)+" "+cur;
+    const ledger = s.ledger;
+    $("cTotal").textContent = b.total_capital==null ? "—" : fmt(b.total_capital)+" "+cur;
+    $("cOutstanding").textContent = ledger ? fmt(ledger.outstanding)+" "+ledger.currency : "—";
+    $("cAvail").textContent = ledger ? fmt(ledger.available)+" "+ledger.currency : "—";
     $("cLiquid").textContent = b.fio_liquid==null ? "未同步" : fmt(b.fio_liquid)+" "+cur;
     $("cSync").textContent = b.last_fio_sync ? fmtTime(b.last_fio_sync) : "—";
     if(document.activeElement !== $("totalInput")) $("totalInput").value = b.total_capital!=null?b.total_capital:"";
@@ -508,7 +507,7 @@ tr.row-click{cursor:pointer}
     }).join("") : '<tr><td colspan="6" class="empty">暂无</td></tr>';
 
     // 按用户名聚合借贷（接口点位：未来用户系统可用 r.user_id 作为 key）
-    const byUser = {};
+    const byUser = Object.create(null);
     for(const r of reqs){
       const key = (r.applicant || "").trim();
       if(!key) continue;
@@ -544,7 +543,7 @@ tr.row-click{cursor:pointer}
       <tr>
         <td>${fmtTime(f.occurred_at)}</td>
         <td>${KIND[f.kind]||esc(f.kind)}</td>
-        <td class="num" style="color:${isIn?'var(--pos)':'var(--neg)'}">${isIn?'+':'−'}${fmt(f.amount)}</td>
+        <td class="num" style="color:${isIn?'var(--pos)':'var(--neg)'}">${isIn?'+':'−'}${fmt(f.amount)} ${esc(f.currency||'')}</td>
         <td>${esc(f.counterparty||'—')}</td>
         <td class="mono" style="color:var(--link)">${esc(f.contract_no||'—')}</td>
         <td>${esc(f.note||'')}</td>

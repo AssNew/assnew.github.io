@@ -59,6 +59,30 @@ create table if not exists public.fund_flows (
   created_at     timestamptz not null default now()
 );
 create index if not exists idx_fund_flows_time on public.fund_flows (occurred_at desc);
+
+-- 旧版本按单一银行币种记录注资/提取，将历史流水标记为迁移时的银行币种。
+alter table public.fund_flows add column if not exists currency text;
+update public.fund_flows f set currency = upper(btrim(b.currency))
+from public.bank_state b
+where b.id = 1 and f.kind in ('inject', 'withdraw') and f.currency is null;
+
+-- 注资/提取在录入时使用当时的银行币种。
+create or replace function public.set_manual_flow_currency()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if new.kind in ('inject', 'withdraw') and new.currency is null then
+    select upper(btrim(currency)) into strict new.currency from public.bank_state where id = 1;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_manual_flow_currency on public.fund_flows;
+create trigger trg_manual_flow_currency before insert on public.fund_flows
+  for each row execute function public.set_manual_flow_currency();
 alter table public.fund_flows enable row level security;
 
 -- 2b2) 限流计数表（原子计数，防并发绕过；固定 10 分钟窗口桶）
@@ -69,6 +93,7 @@ create table if not exists public.submit_throttle (
   primary key (scope, bucket_start)
 );
 alter table public.submit_throttle enable row level security;
+create index if not exists idx_submit_throttle_bucket on public.submit_throttle (bucket_start);
 
 -- 2c) 提交申请 RPC（后端校验 + 限流 + 去重）
 create or replace function public.submit_loan_request(
@@ -80,18 +105,16 @@ create or replace function public.submit_loan_request(
 ) returns bigint
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, pg_temp
 as $$
 declare
   v_id bigint;
   v_cur text;
   v_bank_currency text;
-  v_allowed text[] := array['CIS','ICA','NCC','AIC'];
-  v_ip text := '';
-  v_hdr json;
+  v_app text;
+  v_amount numeric;
   v_bucket timestamptz;
-  v_gbucket timestamptz;
-  v_n int;
+  v_count integer;
 begin
   if not coalesce((select accepting_loans from public.bank_state where id = 1), true) then
     raise exception '暂时停止贷款申请';
@@ -100,10 +123,15 @@ begin
   p_applicant := btrim(coalesce(p_applicant, ''));
   if length(p_applicant) = 0 then raise exception '用户名不能为空'; end if;
   if length(p_applicant) > 20 then raise exception '用户名不能超过20个字符'; end if;
-  if p_applicant !~ '^[A-Za-z0-9_\- \u4e00-\u9fa5]+$' then raise exception '用户名含非法字符'; end if;
+  if p_applicant collate "C" !~ U&'^[A-Za-z0-9_ \4E00-\9FA5-]+$' then
+    raise exception '用户名含非法字符';
+  end if;
+  v_app := lower(p_applicant);
 
   if p_amount is null or p_amount <= 0 then raise exception '金额必须大于0'; end if;
   if p_amount > 99999999 then raise exception '金额超出上限(最多8位)'; end if;
+  v_amount := round(p_amount, 2);
+  if v_amount <= 0 then raise exception '金额必须至少为 0.01'; end if;
 
   if p_term_days is not null then
     if p_term_days < 1 then raise exception '期限必须≥1天'; end if;
@@ -114,51 +142,43 @@ begin
   if length(coalesce(p_purpose, '')) > 200 then raise exception '用途说明不能超过200个字符'; end if;
 
   v_cur := upper(btrim(coalesce(p_currency, 'CIS')));
-  select upper(currency) into v_bank_currency from public.bank_state where id = 1;
-  if v_cur <> coalesce(v_bank_currency, '') and not (v_cur = any(v_allowed)) then raise exception '币种非法'; end if;
-
-  -- 去重（计数之前）
-  select count(*) into v_n from public.loan_requests
-    where lower(applicant) = lower(p_applicant)
-      and amount = p_amount and status = 'pending'
-      and created_at > now() - interval '24 hours';
-  if v_n > 0 then raise exception '存在重复的待审申请'; end if;
-
-  begin
-    v_hdr := nullif(current_setting('request.headers', true), '')::json;
-    v_ip := coalesce(
-      nullif(btrim(v_hdr ->> 'cf-connecting-ip'), ''),
-      nullif(btrim(v_hdr ->> 'x-real-ip'), ''),
-      nullif(btrim(split_part(coalesce(v_hdr ->> 'x-forwarded-for', ''), ',', 1)), '')
-    );
-  exception when others then v_hdr := null;
-  end;
-
-  v_bucket := to_timestamp(floor(extract(epoch from now()) / 600) * 600);
-
-  if v_ip is not null and v_ip <> '' then
-    insert into public.submit_throttle (scope, bucket_start, cnt)
-    values ('ip:' || v_ip, v_bucket, 1)
-    on conflict (scope, bucket_start) do update set cnt = submit_throttle.cnt + 1
-    returning cnt into v_n;
-    if v_n > 5 then return -1; end if;
+  select upper(btrim(currency)) into v_bank_currency from public.bank_state where id = 1;
+  if v_cur <> coalesce(v_bank_currency, '') and v_cur not in ('CIS', 'ICA', 'NCC', 'AIC') then
+    raise exception '币种非法';
   end if;
 
-  insert into public.submit_throttle (scope, bucket_start, cnt)
-  values ('app:' || lower(p_applicant), v_bucket, 1)
-  on conflict (scope, bucket_start) do update set cnt = submit_throttle.cnt + 1
-  returning cnt into v_n;
-  if v_n > 3 then return -1; end if;
+  -- 串行处理同一申请人的提交，避免并发请求同时通过 24 小时去重。
+  perform pg_advisory_xact_lock(hashtextextended('submit_loan_request:' || v_app, 0));
+  if exists (
+    select 1 from public.loan_requests
+    where lower(applicant) = v_app
+      and amount = v_amount and currency = v_cur and status = 'pending'
+      and created_at > now() - interval '24 hours'
+  ) then
+    raise exception '存在重复的待审申请';
+  end if;
 
-  v_gbucket := to_timestamp(floor(extract(epoch from now()) / 1800) * 1800);
+  -- 公开 RPC 无法验证申请人身份。只按申请名限制，避免一个额度影响全站。
+  v_bucket := to_timestamp(floor(extract(epoch from now()) / 600) * 600);
   insert into public.submit_throttle (scope, bucket_start, cnt)
-  values ('global', v_gbucket, 1)
-  on conflict (scope, bucket_start) do update set cnt = submit_throttle.cnt + 1
-  returning cnt into v_n;
-  if v_n > 5 then return -2; end if;
+  values ('app:' || v_app, v_bucket, 1)
+  on conflict (scope, bucket_start) do update set cnt = least(submit_throttle.cnt, 3) + 1
+  returning cnt into v_count;
+  if v_count > 3 then return -1; end if;
 
-  insert into public.loan_requests (applicant, amount, currency, term_days, purpose, status, client_ip)
-  values (p_applicant, p_amount, v_cur, p_term_days, p_purpose, 'pending', v_ip)
+  -- 每次处理少量过期计数，跳过其他事务正在清理的行。
+  with expired as (
+    select scope, bucket_start from public.submit_throttle
+    where bucket_start < v_bucket - interval '1 day'
+    order by bucket_start
+    limit 100 for update skip locked
+  )
+  delete from public.submit_throttle t
+  using expired e
+  where t.scope = e.scope and t.bucket_start = e.bucket_start;
+
+  insert into public.loan_requests (applicant, amount, currency, term_days, purpose, status)
+  values (p_applicant, v_amount, v_cur, p_term_days, p_purpose, 'pending')
   returning id into v_id;
 
   return v_id;
@@ -199,32 +219,35 @@ create view public.public_bank as
 select
   b.currency,
   c.outstanding,
-  (b.total_capital - c.outstanding + c.interest_earned + coalesce(f.inject, 0) - coalesce(f.withdraw, 0)) as available,
+  (b.total_capital - c.outstanding + c.interest_earned + f.net) as available,
   c.interest_earned,
   b.accepting_loans,
   b.updated_at
 from public.bank_state b
-cross join (
+cross join lateral (
   select
-    coalesce(sum(case when upper(payout_status) = 'FULFILLED' then greatest(amount - coalesce(repaid_principal, 0), 0) else 0 end), 0) as outstanding,
-    coalesce(sum(coalesce(repaid_interest, 0)), 0) as interest_earned
+    coalesce(sum(greatest(c.amount - coalesce(c.repaid_principal, 0), 0)), 0) as outstanding,
+    coalesce(sum(c.repaid_interest), 0) as interest_earned
   from public.contract_status c
-  where exists (select 1 from public.loan_requests l where l.contract_id = c.contract_id)
+  where upper(btrim(c.currency)) = upper(btrim(b.currency))
+    and upper(c.payout_status) = 'FULFILLED'
+    and exists (select 1 from public.loan_requests l where l.contract_id = c.contract_id)
 ) c
-cross join (
-  select
-    sum(case when kind = 'inject'   then amount else 0 end) as inject,
-    sum(case when kind = 'withdraw' then amount else 0 end) as withdraw
-  from public.fund_flows
+cross join lateral (
+  select coalesce(sum(case when f.kind = 'inject' then f.amount else -f.amount end), 0) as net
+  from public.fund_flows f
+  where f.kind in ('inject', 'withdraw') and upper(btrim(f.currency)) = upper(btrim(b.currency))
 ) f
 where b.id = 1;
 
 -- 3c) 公网可见的资金流向（隐藏内部字段）
 drop view if exists public.public_fund_flows;
 create view public.public_fund_flows as
-select id, kind, direction, amount, counterparty, contract_no, note, occurred_at
-from public.fund_flows
-order by occurred_at desc, id desc;
+select f.id, f.kind, f.direction, f.amount, f.counterparty, f.contract_no, f.note, f.occurred_at,
+       case when f.kind in ('inject', 'withdraw') then f.currency else c.currency end as currency
+from public.fund_flows f
+left join public.contract_status c on c.contract_id = f.contract_id
+order by f.occurred_at desc, f.id desc;
 
 -- 4) 权限
 grant select on public.public_bank  to anon, authenticated;
