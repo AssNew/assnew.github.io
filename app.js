@@ -289,11 +289,19 @@
     }
   }
 
+  $("accountLink").addEventListener("click", function () {
+    if (cfg.ACCOUNT_URL) {
+      window.location.assign(cfg.ACCOUNT_URL);
+      return;
+    }
+    $("modalBody").innerHTML =
+      '<h3 class="modal-title">客户账户</h3>' +
+      '<p>银行账户登录和 cnprun 绑定暂未开放。你仍可在首页提交贷款申请、查看合同和资金流水。</p>';
+    $("modal").classList.remove("hidden");
+    $("modalClose").focus();
+  });
+
   // ---- 提交表单 ----
-  if (window.APP_CONFIG?.ACCOUNT_URL) {
-    $("accountLink").href = window.APP_CONFIG.ACCOUNT_URL;
-    $("accountLink").hidden = false;
-  }
   $("loanForm").addEventListener("submit", async function (e) {
     e.preventDefault();
     const form = e.target;

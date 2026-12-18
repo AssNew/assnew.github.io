@@ -671,7 +671,11 @@ button.ghost:hover {
 .form-msg.ok { color: var(--pos); }
 .form-msg.err { color: var(--neg); }
 
-#accountLink, .account-body a { color: var(--link); font-size: .85rem; }
+@media (max-width: 640px) {
+  .topbar { flex-wrap: wrap; height: auto; padding-block: 10px; }
+  .topbar-right { flex-wrap: wrap; max-width: 100%; }
+}
+.account-body a { color: var(--link); font-size: .85rem; }
 .account-page { overflow: auto; padding: 8vh 16px; }
 .account-page .panel { max-width: 430px; margin: auto; }
 .account-body { padding: 24px; overflow-wrap: anywhere; }
