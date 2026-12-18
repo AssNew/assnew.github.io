@@ -96,7 +96,7 @@
     if (cfg.ATLASAIO_LOGIN) {
       const link = $("accountLink");
       if (link) {
-        link.href = logged ? "./account/" : "./account/#login";
+        link.href = logged ? "./account/?v=20261219b" : "./account/?v=20261219b#login";
         link.textContent = logged ? "账号设置" : "Atlasaio 登录";
         link.hidden = false;
       }

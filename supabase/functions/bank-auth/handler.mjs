@@ -6,7 +6,7 @@ const issuer = 'https://prun.atlasaio.com';
 const api = issuer + '/api/v1';
 const provider = { issuer, token_endpoint: api + '/oauth2/token' };
 const bank = 'https://assnew.github.io';
-const account = bank + '/account/';
+const account = bank + '/account/?v=20261219b';
 const random = () => randomBytes(32).toString('base64url');
 const hash = value => createHash('sha256').update(value).digest('base64url');
 const valid = value => typeof value === 'string' && /^[\w-]{43}$/.test(value);
