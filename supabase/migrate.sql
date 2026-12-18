@@ -15,6 +15,8 @@ create index if not exists idx_contract_status_local_id on public.contract_statu
 -- 1b) loan_requests 添加来源 IP + 限流索引
 alter table public.loan_requests add column if not exists client_ip text;
 alter table public.bank_state add column if not exists accepting_loans boolean not null default true;
+alter table public.bank_state add column if not exists account_origin text
+  check (account_origin ~ '^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$');
 create index if not exists idx_loan_requests_ip  on public.loan_requests (client_ip, created_at desc);
 create index if not exists idx_loan_requests_app on public.loan_requests (lower(applicant), created_at desc);
 
@@ -222,6 +224,7 @@ select
   (b.total_capital - c.outstanding + c.interest_earned + f.net) as available,
   c.interest_earned,
   b.accepting_loans,
+  b.account_origin,
   b.updated_at
 from public.bank_state b
 cross join lateral (

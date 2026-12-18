@@ -62,14 +62,24 @@
     }
   }
 
-  async function loadBank() {
-    let rows;
-    try {
-      rows = await getJSON("/public_bank?select=currency,outstanding,available,interest_earned,accepting_loans,updated_at");
-    } catch (e) {
-      rows = await getJSON("/public_bank?select=currency,outstanding,available,interest_earned,updated_at");
+  function updateAccountLink(origin) {
+    const link = $("accountLink");
+    if (cfg.ACCOUNT_URL) return;
+    if (origin && /^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?$/.test(origin) && URL.canParse(origin)) {
+      link.href = origin + "/account";
+      link.textContent = "客户账户";
+      link.hidden = false;
+    } else {
+      link.hidden = true;
+      link.removeAttribute("href");
     }
+  }
+
+  async function loadBank() {
+    // 公开视图仅含公示字段，旧库可以缺少 account_origin 和 accepting_loans。
+    const rows = await getJSON("/public_bank?limit=1");
     const b = Array.isArray(rows) ? rows[0] : rows;
+    updateAccountLink(b?.account_origin);
     if (!b) return;
     currentBankCurrency = b.currency || currentBankCurrency;
     acceptingLoans = (b.accepting_loans !== false);
@@ -289,17 +299,25 @@
     }
   }
 
-  $("accountLink").addEventListener("click", function () {
-    if (cfg.ACCOUNT_URL) {
-      window.location.assign(cfg.ACCOUNT_URL);
-      return;
+  if (cfg.ACCOUNT_URL) {
+    const accountLink = $("accountLink");
+    accountLink.href = cfg.ACCOUNT_URL;
+    accountLink.hidden = false;
+    if (accountLink.origin === location.origin) {
+      window.addEventListener("pageshow", async function () {
+        try {
+          const response = await fetch("/api/session", { cache: "no-store" });
+          if (!response.ok) throw new Error("session");
+          const { current } = await response.json();
+          accountLink.textContent = current ? "账号设置" : "客户登录";
+        } catch {
+          accountLink.textContent = "客户账户";
+        }
+      });
+    } else {
+      accountLink.textContent = "客户账户";
     }
-    $("modalBody").innerHTML =
-      '<h3 class="modal-title">客户账户</h3>' +
-      '<p>银行账户登录和 cnprun 绑定暂未开放。你仍可在首页提交贷款申请、查看合同和资金流水。</p>';
-    $("modal").classList.remove("hidden");
-    $("modalClose").focus();
-  });
+  }
 
   // ---- 提交表单 ----
   $("loanForm").addEventListener("submit", async function (e) {

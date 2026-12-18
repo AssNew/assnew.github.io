@@ -37,8 +37,8 @@ async function action(button, operation) {
 el('password').onsubmit = event => {
   event.preventDefault();
   const fields = Object.fromEntries(new FormData(event.target));
-  event.target.reset();
-  action(event.submitter, async () => {
+  event.target.elements.password.value = '';
+  action(event.submitter || event.target.querySelector('button'), async () => {
     await post('password', fields);
     location.replace('/account');
   });
@@ -55,6 +55,7 @@ el('logout').onclick = () => action(el('logout'), async () => {
 
 async function load() {
   const response = await fetch('/api/session');
+  if (!response.ok) throw new Error('session');
   const { current, enabled, login } = await response.json();
   el('message').textContent = Object.hasOwn(notices, notice) ? notices[notice] : '';
   if (current) {
@@ -69,4 +70,7 @@ async function load() {
     el('hint').hidden = !enabled;
   }
 }
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
 load().catch(() => { el('message').textContent = '账户服务暂不可用，请稍后刷新。'; });

@@ -1,7 +1,15 @@
 {
+  "private": true,
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test test.mjs"
+  },
   "dependencies": {
     "cookie": "^1.1.1",
     "oauth4webapi": "^3.8.9",
     "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
   }
 }

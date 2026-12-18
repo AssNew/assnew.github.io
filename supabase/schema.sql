@@ -54,6 +54,8 @@ create table if not exists public.bank_state (
   last_fio_sync timestamptz,
   updated_at    timestamptz   not null default now()
 );
+alter table public.bank_state add column if not exists account_origin text
+  check (account_origin ~ '^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$');
 insert into public.bank_state (id) values (1) on conflict (id) do nothing;
 
 -- 公告
@@ -239,6 +241,7 @@ select
   (b.total_capital - c.outstanding + c.interest_earned + f.net) as available,
   c.interest_earned,
   b.accepting_loans,
+  b.account_origin,
   b.updated_at
 from public.bank_state b
 cross join lateral (

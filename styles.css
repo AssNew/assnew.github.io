@@ -675,10 +675,20 @@ button.ghost:hover {
   .topbar { flex-wrap: wrap; height: auto; padding-block: 10px; }
   .topbar-right { flex-wrap: wrap; max-width: 100%; }
 }
+#accountLink {
+  background: var(--primary);
+  color: white;
+  padding: 7px 12px;
+  border-radius: var(--radius-control);
+  font-size: .85rem;
+  white-space: nowrap;
+}
+#accountLink:hover { background: var(--primary-hover); text-decoration: none; }
 .account-body a { color: var(--link); font-size: .85rem; }
 .account-page { overflow: auto; padding: 8vh 16px; }
 .account-page .panel { max-width: 430px; margin: auto; }
 .account-body { padding: 24px; overflow-wrap: anywhere; }
+.account-body [hidden] { display: none; }
 .account-body :is(section, form, label):not([hidden]), .account-body { display: grid; gap: 16px; }
 .account-body h1 { font-size: 1.3rem; color: var(--ink-strong); }
 .account-body p { font-size: .9rem; line-height: 1.6; }

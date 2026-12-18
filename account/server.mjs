@@ -14,6 +14,9 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const page = readFileSync(new URL('./index.html', import.meta.url));
 const script = readFileSync(new URL('./client.js', import.meta.url));
 const css = readFileSync(new URL('../styles.css', import.meta.url));
+const home = readFileSync(new URL('../index.html', import.meta.url));
+const bankScript = readFileSync(new URL('../app.js', import.meta.url));
+const publicConfig = readFileSync(new URL('../config.js', import.meta.url), 'utf8');
 
 function check(condition, reason = 'invalid') {
   if (!condition) throw new Error(reason);
@@ -91,7 +94,13 @@ export function accountServer(pool, env, request = fetch) {
   check(origin.origin === env.BANK_ORIGIN && (origin.protocol === 'https:' ||
     (origin.protocol === 'http:' && origin.hostname === '127.0.0.1')));
   const auth = new URL(env.SUPABASE_URL);
-  check(auth.protocol === 'https:' && env.SUPABASE_PUBLISHABLE_KEY);
+  check(auth.protocol === 'https:' && env.SUPABASE_PUBLISHABLE_KEY?.startsWith('sb_publishable_'));
+  // 同源首页和登录使用同一 Supabase 项目。仅把公开配置交给浏览器。
+  const browserConfig = publicConfig + '\nObject.assign(window.APP_CONFIG, ' + JSON.stringify({
+    SUPABASE_URL: auth.origin,
+    SUPABASE_PUBLISHABLE_KEY: env.SUPABASE_PUBLISHABLE_KEY,
+    ACCOUNT_URL: '/account'
+  }) + ');';
   const client = { client_id: env.FLUXER_CLIENT_ID };
   const redirect = env.FLUXER_REDIRECT_URI;
   const enabled = Boolean(client.client_id && env.FLUXER_CLIENT_SECRET &&
@@ -144,9 +153,17 @@ export function accountServer(pool, env, request = fetch) {
     try {
       const { pathname, searchParams: params } = new URL(req.url, origin);
       const route = req.method + ' ' + pathname;
+      if (route === 'GET /' || route === 'GET /index.html') {
+        res.setHeader('Content-Security-Policy',
+          `default-src 'self'; connect-src 'self' ${auth.origin}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
+        return send(200, home, 'text/html');
+      }
+      if (route === 'GET /app.js') return send(200, bankScript, 'text/javascript');
+      if (route === 'GET /config.js') return send(200, browserConfig, 'text/javascript');
+      if (route === 'GET /styles.css') return send(200, css, 'text/css');
       if (route === 'GET /account') return send(200, page, 'text/html');
       if (route === 'GET /account.js') return send(200, script, 'text/javascript');
-      if (route === 'GET /account.css') return send(200, css, 'text/css');
+      if (!pathname.startsWith('/api/')) return send(404);
       const cookies = parse(req.headers.cookie || '');
       const previous = hash(cookies[sid] || '');
       const current = await session(pool, previous);
@@ -180,6 +197,8 @@ export function accountServer(pool, env, request = fetch) {
       }
       const binding = route === 'POST /api/session/fluxer';
       if (binding || route === 'GET /api/auth/fluxer') {
+        if (!binding && current) return go('/account');
+        if (!binding && !login) return result('invalid');
         check(binding ? enabled && !current.username : login && !current);
         const state = oauth.generateRandomState();
         const proof = random();
@@ -222,14 +241,26 @@ export function accountServer(pool, env, request = fetch) {
       const reason = err.code === '23505' ? 'conflict' :
         ['unbound', 'denied'].includes(err.message) ? err.message : stage;
       console.warn('account.request.' + reason);
-      if (req.method === 'GET') return result(reason);
+      if (req.method === 'GET' && stage !== 'invalid') return result(reason);
+      if (req.method === 'GET') return send(503);
       return send(403, reason);
     }
   });
 }
 
 if (import.meta.main) {
+  if (!process.env.DATABASE_URL) throw new Error('缺少 DATABASE_URL');
   const pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 });
   pool.on('error', () => console.warn('account.database.unavailable'));
-  accountServer(pool, process.env).listen(Number(process.env.PORT || 8790), '127.0.0.1');
+  const server = accountServer(pool, process.env);
+  try {
+    await session(pool, hash(''));
+    await pool.query('select state from bank_auth.attempts limit 0');
+  } catch {
+    await pool.end();
+    throw new Error('账户数据库不可用，请检查 DATABASE_URL、数据库迁移和 account/grants.sql');
+  }
+  server.listen(Number(process.env.PORT || 8790), '127.0.0.1', () => {
+    console.info('银行首页 ' + process.env.BANK_ORIGIN);
+  });
 }

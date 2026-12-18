@@ -3,6 +3,8 @@ import test from 'node:test';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { accountServer } from './server.mjs';
 
@@ -15,13 +17,18 @@ test('isolated bank account authentication', async t => {
   const sql = text => readFileSync(new URL('../supabase/' + text + '.sql', import.meta.url), 'utf8');
   const alice = randomUUID();
   const bob = randomUUID();
+  const browserUser = randomUUID();
   await pool.query(`create schema auth;
     create table auth.users(id uuid primary key, banned_until timestamptz, deleted_at timestamptz);
     create role anon; create role authenticated; create role service_role bypassrls;`);
   await pool.query(sql('schema'));
   await pool.query(sql('migrate'));
+  const origin = 'https://bank.example.com';
+  await pool.query('update bank_state set account_origin=$1 where id=1', [origin]);
   await pool.query(sql('migrate'));
-  await pool.query('insert into auth.users(id) values ($1), ($2)', [alice, bob]);
+  const bank = (await pool.query('select * from public_bank')).rows[0];
+  assert.equal(bank.account_origin, origin);
+  await pool.query('insert into auth.users(id) values ($1), ($2), ($3)', [alice, bob, browserUser]);
   await pool.query('insert into bank_auth.accounts select id from auth.users');
   await pool.query("insert into loan_requests(applicant,amount) values ('original',42)");
   const expected = (await pool.query('select * from loan_requests')).rows;
@@ -31,13 +38,14 @@ test('isolated bank account authentication', async t => {
   t.after(() => limited.end());
   await assert.rejects(limited.query('select * from auth.users'), /permission denied/);
 
-  const origin = 'https://bank.example.com';
   const env = {
-    BANK_ORIGIN: origin, SUPABASE_URL: 'https://fixture.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'public',
+    BANK_ORIGIN: origin, SUPABASE_URL: 'https://fixture.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture',
     FLUXER_REDIRECT_URI: origin + '/api/auth/fluxer/callback', FLUXER_CLIENT_ID: '123',
     FLUXER_CLIENT_SECRET: 'fixture-secret', FLUXER_ENABLED: 'true', FLUXER_LOGIN: 'true'
   };
   const challenges = new Map();
+  const accounts = new Map([['alice', alice], ['bob', bob], ['browser@example.com', browserUser]]);
+  let expectedRedirect = env.FLUXER_REDIRECT_URI;
   let username = 'original';
   const subject = '1234567890123456789';
   async function mock(url, options) {
@@ -45,13 +53,13 @@ test('isolated bank account authentication', async t => {
     if (url.startsWith(env.SUPABASE_URL)) {
       const { email, password } = JSON.parse(options.body);
       if (password !== 'password') return new Response(null, { status: 400 });
-      return Response.json({ user: { id: email === 'alice' ? alice : bob }, access_token: 'fixture' });
+      return Response.json({ user: { id: accounts.get(email) }, access_token: 'fixture' });
     }
     if (url.endsWith('/oauth2/token')) {
       const form = new URLSearchParams(options.body);
       const code = form.get('code');
       assert.equal(form.get('client_secret'), env.FLUXER_CLIENT_SECRET);
-      assert.equal(form.get('redirect_uri'), env.FLUXER_REDIRECT_URI);
+      assert.equal(form.get('redirect_uri'), expectedRedirect);
       assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'), challenges.get(code));
       if (code === 'fail') return new Response(null, { status: 401 });
       return Response.json({ token_type: 'Bearer', access_token: code });
@@ -112,10 +120,15 @@ test('isolated bank account authentication', async t => {
   t.after(() => paused.close());
   const fallback = await fetch('http://127.0.0.1:' + paused.address().port + '/api/session');
   assert.deepEqual(await fallback.json(), { enabled: false, login: false });
-  for (const path of ['/account', '/account.js', '/account.css']) {
+  for (const path of ['/', '/app.js', '/config.js', '/account', '/account.js', '/styles.css']) {
     const response = await a.call(path);
     assert.equal(response.status, 200);
-    assert.doesNotMatch(await response.text(), /fixture-secret|FLUXER_CLIENT_SECRET/);
+    const text = await response.text();
+    assert.doesNotMatch(text, /fixture-secret|FLUXER_CLIENT_SECRET/);
+    if (path === '/config.js') assert.match(text, /"ACCOUNT_URL":"\/account"/);
+  }
+  for (const path of ['/.env', '/admin/', '/account/server.mjs']) {
+    assert.equal((await a.call(path)).status, 404);
   }
   assert.equal((await a.call('/api/session/password', { email: 'alice', password: 'wrong' })).status, 403);
   assert.equal((await a.password('alice')).id, alice);
@@ -165,4 +178,84 @@ test('isolated bank account authentication', async t => {
   assert.equal(await fresh.current(), undefined);
   assert.equal(await fresh.finish(await fresh.start(), subject), '/account#denied');
   assert.deepEqual((await pool.query('select * from loan_requests')).rows, expected);
+
+  if (process.env.TEST_BROWSER) {
+    await t.test('home → password → bind → logout → cnprun → same account', async t => {
+      const { chromium } = await import('playwright-core');
+      const chrome = await chromium.launch({
+        executablePath: process.env.TEST_BROWSER,
+        args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--no-proxy-server']
+      });
+      t.after(() => chrome.close());
+      const socket = createServer();
+      socket.listen(0, '127.0.0.1');
+      await once(socket, 'listening');
+      const port = socket.address().port;
+      const home = 'http://127.0.0.1:' + port;
+      const redirect = home + '/api/auth/fluxer/callback';
+      expectedRedirect = redirect;
+      const local = accountServer(limited, { ...env, BANK_ORIGIN: home, FLUXER_REDIRECT_URI: redirect }, mock);
+      await new Promise(resolve => socket.close(resolve));
+      local.listen(port, '127.0.0.1');
+      await once(local, 'listening');
+      t.after(() => local.close());
+
+      const page = await chrome.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(5000);
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      const code = '789012345678901234';
+      const pages = 'https://pages.example.com';
+      const staticFiles = new Map([
+        ['/', 'index.html'], ['/styles.css', 'styles.css'], ['/app.js', 'app.js'], ['/config.js', 'config.js']
+      ]);
+      await page.route('**/*', route => {
+        const url = new URL(route.request().url());
+        if (url.origin === home) return route.continue();
+        if (url.origin === pages && staticFiles.has(url.pathname)) {
+          const file = new URL('../' + staticFiles.get(url.pathname), import.meta.url);
+          return route.fulfill({ path: fileURLToPath(file) });
+        }
+        if (url.hostname.endsWith('.supabase.co')) {
+          return route.fulfill({
+            headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'apikey, authorization' },
+            json: url.pathname === '/rest/v1/public_bank' ? [bank] : []
+          });
+        }
+        if (url.origin === origin && url.pathname === '/account') {
+          return route.fulfill({ status: 302, headers: { location: home + '/account' } });
+        }
+        if (url.href.startsWith('https://prun.atlasaio.com/api/v1/oauth2/authorize?')) {
+          assert.equal(url.searchParams.get('redirect_uri'), redirect);
+          challenges.set(code, url.searchParams.get('code_challenge'));
+          const target = redirect + '?state=' + url.searchParams.get('state') + '&code=' + code;
+          return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<a href="' + target + '">同意授权</a>' });
+        }
+        return route.abort();
+      });
+      const click = name => page.getByText(name, { exact: true }).click();
+      await page.goto(pages);
+      await click('客户账户');
+      await page.waitForURL(home + '/account');
+      await click('返回银行公示页');
+      await click('客户登录');
+      await page.getByLabel('银行账户邮箱').fill('browser@example.com');
+      await page.getByLabel('银行账户密码').fill('password');
+      await click('登录银行账户');
+      await page.getByText('尚未绑定 cnprun').waitFor();
+      await click('绑定 cnprun');
+      await click('同意授权');
+      await page.getByText('绑定成功。').waitFor();
+      assert.equal(await page.locator('#bind').isVisible(), false);
+      await click('返回银行公示页');
+      await click('账号设置');
+      await click('退出登录');
+      await click('使用 cnprun 登录');
+      await click('同意授权');
+      await page.getByText('登录成功。').waitFor();
+      assert.equal(await page.locator('#number').textContent(), browserUser);
+      assert.equal(page.url(), home + '/account');
+      assert.deepEqual(errors, []);
+    });
+  }
 });
